@@ -4,5 +4,5 @@ On macOS a Core Audio process tap takes Rekordbox's output to the FLX4 with its 
 
 ## Not proven yet
 
-- That one tap carries all four FLX4 channels (it follows the format of one device stream), and that sound really returns after a crash.
+- That one tap carries all four FLX4 channels (it follows the format of one device stream), with Rekordbox playing. On a two-channel virtual card, silencing and the return after a kill both work: see the [Mac audio test](../../mac-audio-test/README.md).
 - That Rekordbox on Windows can send master and cue to a virtual card while the FLX4 is connected. Someone else must test this; Windows stays experimental until they do.
