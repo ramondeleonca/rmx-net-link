@@ -1,0 +1,48 @@
+# What we are building
+
+Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [adr](adr).
+
+    Rekordbox -- master + cue --> Station --> DDJ-FLX4 sound card
+                                   ^   ^
+                       Ableton Link    WebSocket + HTTP <-- phone / tablet
+
+## Version 1
+
+- **Insert** on macOS and Windows. With nothing playing from us, the Master passes through unchanged. A limiter acts only while we add sound.
+- **Cue**: Matched by default; a setting leaves it undelayed.
+- **X-PAD section**: kick, snare, clap, hi-hat, samples, Rolls of Sources and of the track, HOLD, OVERDUB, PITCH, LEVEL, QUANTIZE, NUDGE, TAP.
+- **Hits** are immediate. A setting makes them follow QUANTIZE.
+- **Samples** come from Bank folders on the computer. No upload.
+- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. One design: familiar positions, close to its feel, sized for thumbs, without Pioneer's name, logo or artwork. Scene, Isolate and Release FX are shown dimmed.
+- **Knobs**: drag up or down from anywhere on the knob, relative to the current value. The touched section grows while in use.
+- **Several Panels** control at once and stay in sync.
+- **Pairing**: QR code; PIN for devices without a camera.
+- **Lost Panel**: a small warning on the computer asks whether to stop the sound. It continues until the DJ confirms.
+- **Window** on the computer: settings, meters, pairing code and the same Panel.
+
+## Later, as GitHub issues
+
+- MIDI input, in the web Panel and in the Station
+- Release FX: vinyl brake, echo, back spin
+- Isolate FX: isolator, cut/add, trans/roll, gate/drive
+- Scene FX: the ten build-up and break-down effects
+
+## Setup the DJ must do
+
+- Rekordbox in Performance mode with Link on
+- Microphone Input set to "Low Latency Mode"
+- Windows: a four-channel virtual sound card
+
+## Known risks
+
+- Both Inserts have unproven parts: see [ADR 0002](adr/0002-each-system-has-its-own-insert.md).
+- Browsers restrict some features, such as keeping the screen awake, on pages without HTTPS. The phone may dim unless we find a way around it.
+- Wi-Fi delay on Hits has not been measured.
+
+## Order of work
+
+1. Mac audio test: pass Master and Cue through to the FLX4, measure the delay, check what happens when the program is killed.
+2. The rest of version 1, with the Grid from Link, NUDGE and TAP.
+3. Listening to the Master for the beat, as the last piece of version 1.
+
+The Windows Insert starts once someone has tested the virtual sound card with Rekordbox and the FLX4.
