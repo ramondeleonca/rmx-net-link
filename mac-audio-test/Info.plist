@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>me.ramondeleonca.rmx-net-link.audio-test</string>
+<key>CFBundleName</key><string>rmx-net-link audio test</string>
+<key>CFBundleExecutable</key><string>mac-audio-test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Listens on a virtual sound card to measure the delay.</string>
+</dict></plist>

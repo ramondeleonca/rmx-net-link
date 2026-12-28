@@ -4,6 +4,6 @@ Rolls and effects must work on the playing track, and a DDJ-FLX4 has no effects 
 
 ## Consequences
 
-- The master gains some delay (at least one audio block, still to be measured). The cue is delayed to match by default, with a setting to leave it alone.
+- The master gains some delay (two audio blocks, 5.8 ms on a virtual sound card, not yet measured on the FLX4). The cue is delayed to match by default, with a setting to leave it alone.
 - The microphone does not pass through. Rekordbox's Microphone Input must be "Low Latency Mode", which mixes it inside the FLX4.
 - Touches cross Wi-Fi before they sound. Rolls hide this by following the grid; hits do not.

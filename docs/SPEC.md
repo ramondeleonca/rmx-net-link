@@ -41,7 +41,7 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 ## Order of work
 
-1. Mac audio test: pass Master and Cue through to the FLX4, measure the delay, check what happens when the program is killed.
+1. Done. Mac audio test: pass Master and Cue through to the FLX4, measure the delay, check what happens when the program is killed.
 2. The rest of version 1, with the Grid from Link, NUDGE and TAP.
 3. Listening to the Master for the beat, as the last piece of version 1.
 
