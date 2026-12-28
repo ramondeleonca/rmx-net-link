@@ -2,12 +2,28 @@
 
 A remix station in the style of the RMX-1000, played from your phone. It runs on the DJ's computer, sits between Rekordbox and the controller's sound card, and follows Ableton Link.
 
-Built so far:
+It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or of the playing track, on the beat.
 
-- [station](station): sits between Rekordbox and the DDJ-FLX4 on macOS, follows Ableton Link and shares it over [WebSocket](docs/PROTOCOL.md). It adds no sounds yet.
+## Play
+
+1. In Rekordbox, choose the DDJ-FLX4 as the audio device and turn Link on. Do this first: a Station that is alone starts a Link session at 120 BPM, and Rekordbox would join that.
+2. Run `station/run.sh`. The first run makes a signing certificate for this Mac only, so macOS asks for permission once and remembers it across rebuilds. If you refuse, Rekordbox may go silent while the Station runs.
+3. Open http://127.0.0.1:4730 on the computer, choose "Pair a phone", and scan the code with a phone on the same Wi-Fi.
+4. Turn on LINK for the decks. If they aren't linked, line the grid up with TAP and NUDGE.
+
+Tap a sound to play it and to choose what the X-PAD rolls. "Track" makes it roll the music instead. On the computer, Q W E R play the sounds and 1 to 5 the X-PAD.
+
+Your samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them. Ctrl-C stops it.
+
+The Wi-Fi connection isn't encrypted, so use a network you trust. The phone's screen may dim; raise its screen timeout.
+
+Building needs macOS 14.2 or later, Rust, Node, CMake and libclang.
+
+## Inside
+
+- [station](station): the program. Sound, Link and [WebSocket](docs/PROTOCOL.md).
+- [panel](panel): the control surface, in React. The Station carries the built page, so build it before running cargo by hand: `npm ci && npm run build`.
 - [mac-audio-test](mac-audio-test): measures the delay the Station adds.
-
-Turn Link on in Rekordbox first: if the Station is alone, it starts a Link session at 120 BPM and Rekordbox would join that. Then run `station/run.sh` and open the address it prints. It waits for Rekordbox and the FLX4, and Ctrl-C stops it. macOS asks for permission the first time. If you refuse, Rekordbox may go silent while the Station runs. It needs macOS 14.2 or later, and Rust, CMake and libclang to build.
 
 Start with [what we are building](docs/SPEC.md), the [glossary](GLOSSARY.md) and the [decisions](docs/adr).
 

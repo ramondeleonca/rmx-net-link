@@ -8,6 +8,8 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 ## Version 1
 
+Playable now on macOS: everything below except OVERDUB, the Station's own window (its page opens in a browser), meters, the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
+
 - **Insert** on macOS and Windows. With nothing playing from us, the Master passes through unchanged. A limiter acts only while we add sound.
 - **Cue**: Matched by default; a setting leaves it undelayed.
 - **X-PAD section**: kick, snare, clap, hi-hat, samples, Rolls of Sources and of the track, HOLD, OVERDUB, PITCH, LEVEL, QUANTIZE, NUDGE, TAP.
@@ -37,7 +39,7 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 - Both Inserts have unproven parts: see [ADR 0002](adr/0002-each-system-has-its-own-insert.md).
 - Browsers restrict some features, such as keeping the screen awake, on pages without HTTPS. The phone may dim unless we find a way around it.
-- Wi-Fi delay on Hits has not been measured.
+- Wi-Fi delay on Hits has not been measured. On the computer itself, a Hit sounds 3.5 to 6 ms after its message.
 
 ## Order of work
 

@@ -1,0 +1,92 @@
+:root {
+  --ground: #101114; --raised: #1d1f24; --edge: #33363e; --text: #eceae4; --quiet: #a3a199; --lit: #ffb000; --on-lit: #1a1200; --warn: #ff7a5c;
+  color-scheme: dark; font: 500 clamp(12px, 2.1vmin + 4px, 18px) / 1.2 system-ui, sans-serif; color: var(--text); background: var(--ground);
+}
+* { box-sizing: border-box; margin: 0 }
+body { overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none }
+button, select, input { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; padding: 0 .8em; min-height: 36px }
+button { touch-action: none }
+button[aria-pressed=true] { background: var(--lit); border-color: var(--lit); color: var(--on-lit) }
+button:active { filter: brightness(1.25) }
+button:disabled { color: var(--quiet); opacity: .6 }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
+h1, h2 { font-size: 1em; font-weight: 600 }
+
+.panel {
+  height: 100dvh; display: grid; gap: 8px; overflow: hidden;
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  grid-template: auto auto minmax(28px, .22fr) minmax(0, 1fr) / minmax(0, .14fr) minmax(0, 1fr) minmax(0, .14fr);
+  grid-template-areas: 'status status status' 'lost lost lost' 'scene isolate release' 'scene xpad release';
+  transition: grid-template-columns .16s ease-out, grid-template-rows .16s ease-out;
+}
+/* The section in use grows while a knob is held. */
+.panel.busy { grid-template-columns: minmax(0, .03fr) minmax(0, 1fr) minmax(0, .03fr); grid-template-rows: auto auto minmax(0, .02fr) minmax(0, 1fr) }
+.panel.busy .later h2 { visibility: hidden }
+
+header { grid-area: status; display: flex; align-items: center; gap: 8px; min-width: 0 }
+header button { padding: 0 .7em; white-space: nowrap }
+.beats { display: flex; gap: 5px }
+.beats i { width: 14px; height: 14px; border-radius: 50%; background: var(--edge) }
+.beats i.on { background: var(--lit) }
+.tempo { font-size: 1.7em; font-variant-numeric: tabular-nums; min-width: 3.3em; text-align: center }
+.nudge { display: flex }
+.nudge button { border-radius: 0; min-width: 40px; font-variant-numeric: tabular-nums }
+.nudge button:nth-child(2) { min-width: 5em; border-inline: 0 }
+.nudge button:first-child { border-radius: 6px 0 0 6px }
+.nudge button:last-child { border-radius: 0 6px 6px 0 }
+.sound { flex: 1; min-width: 0; text-align: right; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sound.waiting { color: var(--warn) }
+
+.lost { grid-area: lost; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--warn); border-radius: 6px }
+.lost span { flex: 1 }
+
+.later { display: grid; place-items: center; border: 1px dashed var(--edge); border-radius: 8px; color: var(--quiet); overflow: hidden; text-align: center }
+.later h2 { font-weight: 500; opacity: .7 }
+.scene { grid-area: scene }
+.isolate { grid-area: isolate }
+.release { grid-area: release }
+
+.xpad { grid-area: xpad; min-height: 0; display: grid; gap: 8px; grid-template: minmax(0, 1.25fr) minmax(0, 1fr) / minmax(0, 1fr) auto }
+.buttons { display: grid; gap: 8px; grid-template-rows: minmax(0, 1fr) auto; min-width: 0 }
+.hits { display: grid; gap: 8px; grid-template-columns: repeat(5, minmax(0, 1fr)) }
+.hit { min-height: 0; padding: 0 .3em; font-size: 1.15em; overflow: hidden; text-overflow: ellipsis }
+.hit.track { border-style: double; border-width: 3px }
+.switches { display: flex; gap: 8px }
+.switches > * { flex: 1; white-space: nowrap; padding: 0 .3em }
+.bank { display: flex; align-items: center; gap: .5em; color: var(--quiet) }
+.bank select { flex: 1; min-width: 0; color: var(--text) }
+
+.knobs { display: flex; gap: 8px }
+.knob { width: clamp(72px, 13vw, 150px); display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; align-items: center; touch-action: none; cursor: ns-resize; border-radius: 8px }
+.face { width: 100%; height: 100%; container-type: size; display: grid; place-items: center }
+.dial { width: min(100cqw, 100cqh); aspect-ratio: 1; border-radius: 50%; background: var(--raised); border: 1px solid var(--edge); position: relative }
+.dial::after { content: ''; position: absolute; left: 50%; top: 8%; width: 4px; height: 30%; margin-left: -2px; border-radius: 2px; background: var(--lit) }
+.value { font-variant-numeric: tabular-nums }
+.label { color: var(--quiet) }
+.knob.held .value { font-size: 2em; color: var(--lit) }
+
+.strip { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); border-radius: 10px; overflow: hidden; border: 1px solid var(--edge); background: var(--raised); touch-action: none; cursor: pointer }
+.zone { display: grid; place-items: center; font-size: 1.5em; font-variant-numeric: tabular-nums; pointer-events: none }
+.zone + .zone { border-left: 1px solid var(--edge) }
+.zone.on { background: var(--lit); color: var(--on-lit) }
+
+.sideways { display: none }
+@media (orientation: portrait) and (max-width: 600px) {
+  .panel > * { display: none }
+  .panel { place-content: center; grid-template: auto / auto }
+  .panel > .sideways { display: block; font-size: 1.4em; grid-area: auto }
+  .panel > .lost { display: grid; grid-area: auto }
+}
+@media (max-height: 420px) { .beats i { width: 10px; height: 10px } }
+
+.notice { min-height: 100dvh; display: grid; place-content: center; padding: 16px; font-size: 1.2em }
+.notice form { display: grid; gap: 12px; max-width: 24em }
+.notice input { font-size: 1.6em; letter-spacing: .3em; text-align: center; min-height: 52px; user-select: text; -webkit-user-select: text }
+.notice [role=alert] { color: var(--warn); min-height: 1.2em }
+dialog { margin: auto; background: var(--raised); color: var(--text); border: 1px solid var(--edge); border-radius: 12px; padding: 20px; max-width: min(26em, 92vw); max-height: 94dvh; overflow: auto; text-align: center }
+dialog::backdrop { background: #000a }
+dialog > * + * { margin-top: 12px }
+dialog img { width: min(240px, 50dvh); background: #fff; padding: 8px; border-radius: 6px }
+dialog b { user-select: text; -webkit-user-select: text }
+.pin { letter-spacing: .1em }
+@media (prefers-reduced-motion: reduce) { .panel { transition: none } }

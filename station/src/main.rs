@@ -1,24 +1,36 @@
-//! The Station, so far: passes the DJ software's sound through to the controller, follows the
-//! Link Session and shares both over WebSocket.
+//! The Station: passes the DJ software's sound through to the controller with our sounds mixed
+//! in, follows the Link Session, and lets Panels control it over WebSocket.
 //! The messages are described in docs/PROTOCOL.md.
 
+mod controls;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod engine;
 #[cfg(target_os = "macos")]
 mod insert;
+mod pairing;
+mod sounds;
 
 use axum::{
     Router,
-    extract::{State, WebSocketUpgrade, ws::{Message, WebSocket}},
-    response::{Html, Response},
+    extract::{ConnectInfo, State, WebSocketUpgrade, ws::{Message, WebSocket}},
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse, Response},
     routing::get,
 };
+use controls::Controls;
+use engine::Shared;
+use pairing::Pairing;
 use rusty_link::{AblLink, SessionState};
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
-use tokio::{net::TcpListener, sync::watch};
+use sounds::{BUTTONS, Sound};
+use std::{net::SocketAddr, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}}, time::Duration};
+use tokio::{net::TcpListener, sync::watch, time::{Instant, sleep_until}};
 
 const BEATS_PER_BAR: f64 = 4.0;
 /// Smaller jumps are Link's own fine clock corrections, about half a millisecond at 120 BPM.
 const BEAT_TOLERANCE: f64 = 0.001;
+/// A device whose finger is on the X-PAD counts as lost after this long without a message.
+const LOST_AFTER: Duration = Duration::from_secs(4);
 
 /// The beat at one moment. With the tempo it gives the beat at any other moment.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +74,11 @@ fn insert_message(state: &InsertState) -> Message {
 #[derive(Clone)]
 struct Station {
     link: Arc<AblLink>,
+    controls: Arc<watch::Sender<Controls>>,
+    shared: Arc<Shared>,
+    pairing: Arc<Pairing>,
+    /// The names on the buttons, for each Bank.
+    names: Arc<Vec<Vec<String>>>,
     timeline: watch::Receiver<Timeline>,
     insert: watch::Receiver<InsertState>,
 }
@@ -69,8 +86,7 @@ struct Station {
 impl Station {
     /// Joins the Link Session and never sets its tempo. If nobody is there yet, it starts one at
     /// 120 BPM, which programs that join later adopt.
-    fn start(insert: watch::Receiver<InsertState>) -> Self {
-        let link = Arc::new(AblLink::new(120.0));
+    fn start(link: Arc<AblLink>, shared: Arc<Shared>, sounds: &[Sound], pairing: Pairing, insert: watch::Receiver<InsertState>) -> Self {
         link.enable(true);
         let mut session = SessionState::new();
         let (sender, timeline) = watch::channel(Timeline::read(&link, &mut session));
@@ -87,64 +103,161 @@ impl Station {
                 });
             }
         });
-        Self { link, timeline, insert }
+        let names = sounds.chunks(BUTTONS).map(|bank| bank.iter().map(|s| s.name.clone()).collect()).collect();
+        Self {
+            link, controls: Arc::new(watch::Sender::new(Controls::default())), shared,
+            pairing: Arc::new(pairing), names: Arc::new(names), timeline, insert,
+        }
     }
 
-    fn answer(&self, text: &str) -> Message {
-        let request: Value = serde_json::from_str(text).unwrap_or_default();
-        Message::text(match request["type"].as_str() {
-            Some("ping") => json!({ "type": "pong", "id": request["id"], "time": self.link.clock_micros() }),
-            _ => json!({ "type": "error", "message": "unknown message" }),
-        }.to_string())
+    /// Follows one message, and returns the answer if it needs one.
+    fn answer(&self, message: &Value, panel: u64) -> Option<Value> {
+        if message["type"] == "ping" {
+            return Some(json!({ "type": "pong", "id": message["id"], "time": self.link.clock_micros() }));
+        }
+        let mut hit = Ok(None);
+        self.change(|controls| hit = controls.follow(message, panel, self.link.clock_micros()));
+        match hit {
+            Ok(Some(sound)) => { self.shared.hits[sound].fetch_add(1, Relaxed); None }
+            Ok(None) => None,
+            Err(error) => Some(json!({ "type": "error", "message": error })),
+        }
     }
 
-    async fn serve(mut self, mut socket: WebSocket) {
+    /// Changes the controls for the audio thread and for every Panel.
+    fn change(&self, change: impl FnOnce(&mut Controls)) {
+        self.controls.send_if_modified(|controls| {
+            let before = controls.clone();
+            change(controls);
+            *self.shared.settings.lock().unwrap() = controls.settings();
+            *controls != before
+        });
+    }
+
+    fn controls_message(&self, controls: &Controls) -> Value {
+        let mut message = json!(controls);
+        message["type"] = json!("controls");
+        message["names"] = json!(self.names[controls.bank]);
+        message
+    }
+
+    /// Waits until the device has proved that it is paired. Returns whether it did.
+    async fn pair(&self, socket: &mut WebSocket) -> bool {
+        if socket.send(text(json!({ "type": "unpaired" }))).await.is_err() { return false }
+        while let Some(Ok(message)) = socket.recv().await {
+            let Message::Text(received) = message else { continue };
+            let answer = match self.pairing.check(&parse(&received)).await {
+                Some(secret) => json!({ "type": "paired", "secret": secret }),
+                None => json!({ "type": "unpaired", "wrong": true }),
+            };
+            let paired = answer["type"] == "paired";
+            if socket.send(text(answer)).await.is_err() { return false }
+            if paired { return true }
+        }
+        false
+    }
+
+    async fn serve(mut self, mut socket: WebSocket, own_computer: bool) {
+        if own_computer {
+            if socket.send(text(self.pairing.message())).await.is_err() { return }
+        } else if !self.pair(&mut socket).await {
+            return;
+        }
+        let mut controls = self.controls.subscribe();
+        controls.mark_changed();
         self.timeline.mark_changed();
         self.insert.mark_changed();
+        static PANELS: AtomicU64 = AtomicU64::new(0);
+        let panel = PANELS.fetch_add(1, Relaxed);
+        let mut touching = false;
+        let mut heard = Instant::now();
         loop {
             let reply = tokio::select! {
                 Ok(()) = self.timeline.changed() => self.timeline.borrow_and_update().message(),
                 Ok(()) = self.insert.changed() => insert_message(&self.insert.borrow_and_update()),
-                received = socket.recv() => match received {
-                    Some(Ok(Message::Text(text))) => self.answer(&text),
-                    Some(Ok(Message::Binary(_))) => self.answer(""),
-                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
-                },
+                Ok(()) = controls.changed() => text(self.controls_message(&controls.borrow_and_update())),
+                () = sleep_until(heard + LOST_AFTER), if touching => break,
+                received = socket.recv() => {
+                    heard = Instant::now();
+                    match received {
+                        Some(Ok(Message::Text(received))) => {
+                            let message = parse(&received);
+                            let answer = self.answer(&message, panel);
+                            if message["type"] == "pad" && answer.is_none() { touching = !message["zone"].is_null() }
+                            match answer { Some(answer) => text(answer), None => continue }
+                        }
+                        Some(Ok(Message::Binary(_))) => text(json!({ "type": "error", "message": "unknown message" })),
+                        Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                        Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                    }
+                }
             };
-            if socket.send(reply).await.is_err() { return }
+            // A device that has gone can leave a send waiting for minutes.
+            if !matches!(tokio::time::timeout(LOST_AFTER, socket.send(reply)).await, Ok(Ok(()))) { break }
         }
+        if touching { self.change(|controls| controls.lose_panel(panel)) }
     }
 
     fn router(self) -> Router {
         Router::new()
-            .route("/", get(|| async { Html(include_str!("index.html")) }))
-            .route("/ws", get(|State(station): State<Station>, upgrade: WebSocketUpgrade| async move {
-                let response: Response = upgrade.max_message_size(4096).on_upgrade(|socket| station.serve(socket));
-                response
+            .route("/", get(|| async {
+                // Other websites must not show the Panel inside theirs and trick the DJ into clicking it.
+                ([(header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")], Html(include_str!("../../panel/dist/index.html")))
             }))
+            .route("/ws", get(connect))
             .with_state(self)
     }
 }
 
+fn text(message: Value) -> Message {
+    Message::text(message.to_string())
+}
+
+fn parse(received: &str) -> Value {
+    serde_json::from_str(received).unwrap_or_default()
+}
+
+async fn connect(
+    State(station): State<Station>, ConnectInfo(from): ConnectInfo<SocketAddr>, headers: HeaderMap, upgrade: WebSocketUpgrade,
+) -> Response {
+    let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    let host = header(header::HOST).unwrap_or_default();
+    // Browsers name the page that connects. Other websites must not control the Station.
+    if header(header::ORIGIN).is_some_and(|origin| origin.split_once("://").map(|(_, page)| page) != Some(host)) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    // The name matters too: a website can point its own name at this computer.
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    let own_computer = from.ip().is_loopback() && matches!(name, "127.0.0.1" | "localhost");
+    upgrade.max_message_size(4096).on_upgrade(move |socket| station.serve(socket, own_computer))
+}
+
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    // Only this computer can connect until Pairing exists, unless the DJ names another address.
     let mut args = std::env::args().skip(1);
-    let address = args.next().unwrap_or("127.0.0.1:4730".into());
+    let address = args.next().unwrap_or("0.0.0.0:4730".into());
     let program = args.next().unwrap_or("rekordbox".into());
     let card = args.next().unwrap_or("DDJ-FLX4".into());
+    let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
+
     let listener = TcpListener::bind(&address).await?;
-    println!("open http://{}", listener.local_addr()?);
-    let insert = start_insert(program, card);
-    axum::serve(listener, Station::start(insert).router()).await
+    let port = listener.local_addr()?.port();
+    let pairing = Pairing::load(&home.join(".config/rmx-net-link"), port)?;
+    let sounds = Arc::new(sounds::load(&home.join("Music/rmx-net-link")));
+    let link = Arc::new(AblLink::new(120.0));
+    let shared = Arc::new(Shared::new(Controls::default().settings()));
+    let insert = start_insert(program, card, shared.clone(), sounds.clone(), link.clone());
+    println!("open http://127.0.0.1:{port} on this computer, then scan the code there with your phone");
+    let router = Station::start(link, shared, &sounds, pairing, insert).router();
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
 #[cfg(target_os = "macos")]
-fn start_insert(program: String, card: String) -> watch::Receiver<InsertState> {
+fn start_insert(program: String, card: String, shared: Arc<Shared>, sounds: Arc<Vec<Sound>>, link: Arc<AblLink>) -> watch::Receiver<InsertState> {
     let (sender, state) = watch::channel(Err("Starting.".into()));
+    let music = insert::Music { shared, sounds, link };
     std::thread::spawn(move || {
-        insert::keep_running(&program, &card, |now| {
+        insert::keep_running(&program, &card, &music, |now| {
             sender.send_if_modified(|last| {
                 let changed = *last != now;
                 if changed {
@@ -160,7 +273,7 @@ fn start_insert(program: String, card: String) -> watch::Receiver<InsertState> {
 
 /// The Windows Insert waits for a test of the virtual sound card. See docs/adr/0002.
 #[cfg(not(target_os = "macos"))]
-fn start_insert(_: String, _: String) -> watch::Receiver<InsertState> {
+fn start_insert(_: String, _: String, _: Arc<Shared>, _: Arc<Vec<Sound>>, _: Arc<AblLink>) -> watch::Receiver<InsertState> {
     watch::channel(Err("Passing sound through works only on macOS so far.".into())).1
 }
 
@@ -168,7 +281,7 @@ fn start_insert(_: String, _: String) -> watch::Receiver<InsertState> {
 mod tests {
     use super::*;
     use futures_util::{SinkExt, StreamExt};
-    use tokio_tungstenite::{connect_async, tungstenite};
+    use tokio_tungstenite::{connect_async, tungstenite::{self, client::IntoClientRequest}};
 
     #[test]
     fn only_real_changes_are_sent() {
@@ -185,14 +298,49 @@ mod tests {
         watch::channel(Err("no card".into()))
     }
 
-    async fn connect(insert: watch::Receiver<InsertState>) -> impl StreamExt<Item = tungstenite::Result<tungstenite::Message>> + SinkExt<tungstenite::Message> + Unpin {
+    type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+    /// Starts a Station on a free port, and returns its address and PIN.
+    async fn start(insert: watch::Receiver<InsertState>) -> (SocketAddr, String) {
+        static FOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let folder = std::env::temp_dir().join(format!("rmx-net-link-main-{}-{}", std::process::id(), FOLDERS.fetch_add(1, Relaxed)));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, Station::start(insert).router()).await });
-        connect_async(format!("ws://{address}/ws")).await.unwrap().0
+        let pairing = Pairing::load(&folder.join("pairing"), address.port()).unwrap();
+        let sounds = sounds::load(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let pin = pairing.message()["pin"].as_str().unwrap().to_owned();
+        let shared = Arc::new(Shared::new(Controls::default().settings()));
+        let station = Station::start(Arc::new(AblLink::new(120.0)), shared, &sounds, pairing, insert);
+        let service = station.router().into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        (address, pin)
     }
 
-    async fn next(socket: &mut (impl StreamExt<Item = tungstenite::Result<tungstenite::Message>> + Unpin)) -> Value {
+    async fn open(address: SocketAddr, host: &str, origin: Option<&str>) -> tungstenite::Result<Socket> {
+        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+        request.headers_mut().insert("host", host.parse().unwrap());
+        if let Some(origin) = origin { request.headers_mut().insert("origin", origin.parse().unwrap()); }
+        connect_async(request).await.map(|(socket, _)| socket)
+    }
+
+    async fn connect(insert: watch::Receiver<InsertState>) -> Socket {
+        let (address, _) = start(insert).await;
+        open(address, &address.to_string(), None).await.unwrap()
+    }
+
+    async fn next_of(socket: &mut Socket, kind: &str) -> Value {
+        loop {
+            let message = next(socket).await;
+            if message["type"] == kind { break message }
+        }
+    }
+
+    async fn say(socket: &mut Socket, message: Value) {
+        socket.send(message.to_string().into()).await.unwrap();
+    }
+
+    async fn next(socket: &mut Socket) -> Value {
         let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
         serde_json::from_str(message.to_text().unwrap()).unwrap()
     }
@@ -200,30 +348,53 @@ mod tests {
     #[tokio::test]
     async fn greets_answers_pings_and_survives_nonsense() {
         let mut socket = connect(waiting().1).await;
-        let greeting = [next(&mut socket).await, next(&mut socket).await];
-        assert!(greeting.iter().any(|m| m["type"] == "link"));
-        assert!(greeting.iter().any(|m| m["type"] == "insert" && m["running"] == false && m["waiting"] == "no card"));
-        for (sent, expected) in [("not json", "error"), (r#"{"type":"ping","id":7}"#, "pong")] {
-            let _ = socket.send(sent.into()).await;
-            let answer = loop {
-                let message = next(&mut socket).await;
-                if message["type"] != "link" { break message }
-            };
-            assert_eq!(answer["type"], expected);
-            if expected == "pong" { assert!(answer["id"] == 7 && answer["time"].is_i64()) }
-        }
+        assert_eq!(next_of(&mut socket, "insert").await["waiting"], "no card");
+        socket.send("not json".into()).await.unwrap();
+        next_of(&mut socket, "error").await;
+        say(&mut socket, json!({"type": "ping", "id": 7})).await;
+        let pong = next_of(&mut socket, "pong").await;
+        assert!(pong["id"] == 7 && pong["time"].is_i64());
+    }
+
+    #[tokio::test]
+    async fn other_devices_must_pair_and_other_websites_are_refused() {
+        let (address, pin) = start(waiting().1).await;
+        let own = address.to_string();
+        assert!(open(address, &own, Some("http://evil.example")).await.is_err());
+        assert!(open(address, &own, Some(&format!("http://{own}"))).await.is_ok());
+        // Any other name for this computer has to pair, like another device.
+        let mut phone = open(address, "192.168.1.5:4730", Some("http://192.168.1.5:4730")).await.unwrap();
+        assert_eq!(next(&mut phone).await, json!({"type": "unpaired"}));
+        say(&mut phone, json!({"type": "set", "level": 0.1})).await;
+        assert_eq!(next(&mut phone).await["wrong"], true);
+        say(&mut phone, json!({"type": "pair", "pin": pin})).await;
+        assert_eq!(next(&mut phone).await["type"], "paired");
+        assert_eq!(next_of(&mut phone, "controls").await["level"], 0.8);
+    }
+
+    #[tokio::test]
+    async fn panels_stay_in_sync_and_a_lost_one_is_reported() {
+        let (address, _) = start(waiting().1).await;
+        let host = address.to_string();
+        let mut one = open(address, &host, None).await.unwrap();
+        let mut two = open(address, &host, None).await.unwrap();
+        next_of(&mut two, "controls").await;
+        say(&mut one, json!({"type": "pad", "zone": 3})).await;
+        assert_eq!(next_of(&mut two, "controls").await["zone"], 3);
+        drop(one);
+        let after = next_of(&mut two, "controls").await;
+        assert!(after["zone"] == 3 && after["lost"] == true, "{after}");
+        say(&mut two, json!({"type": "stop"})).await;
+        assert!(next_of(&mut two, "controls").await["zone"].is_null());
     }
 
     #[tokio::test]
     async fn tells_when_sound_starts_passing_through() {
         let (sender, state) = waiting();
         let mut socket = connect(state).await;
-        while next(&mut socket).await["type"] != "insert" {}
+        next_of(&mut socket, "insert").await;
         sender.send(Ok(())).unwrap();
-        let message = loop {
-            let message = next(&mut socket).await;
-            if message["type"] == "insert" { break message }
-        };
+        let message = next_of(&mut socket, "insert").await;
         assert!(message["running"] == true && message["waiting"].is_null());
     }
 

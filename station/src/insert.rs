@@ -1,15 +1,17 @@
 //! The macOS Insert: takes the DJ software's output to the controller's sound card, silences
-//! the original and plays it back on the same card, channel for channel. See docs/adr/0002.
+//! the original and plays it back on the same card, with our sounds mixed in. See docs/adr/0002.
 
+use crate::{engine::{Clock, Engine, Shared}, sounds::Sound};
 use objc2::{AllocAnyThread, rc::{Retained, autoreleasepool}, runtime::AnyObject};
 use objc2_core_audio::*;
 use objc2_core_audio_types::*;
 use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
+use rusty_link::{AblLink, SessionState};
 use std::{
     ffi::{CStr, c_void},
-    ptr::{NonNull, null, null_mut},
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    ptr::{NonNull, null},
+    sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}},
     time::Duration,
 };
 
@@ -22,7 +24,7 @@ static BLOCKS: AtomicU64 = AtomicU64::new(0);
 
 /// Keeps the Insert running for as long as the Station does, and reports each change:
 /// `Ok` while sound passes through, otherwise what it is waiting for.
-pub fn keep_running(program: &str, card: &str, report: impl Fn(Result<()>)) {
+pub fn keep_running(program: &str, card: &str, music: &Music, report: impl Fn(Result<()>)) {
     let mut running: Option<(Target, Insert)> = None;
     let mut failed = false;
     loop {
@@ -37,7 +39,7 @@ pub fn keep_running(program: &str, card: &str, report: impl Fn(Result<()>)) {
             (None, Ok(target)) => {
                 // A retry keeps showing why the last try failed.
                 if !failed { report(Err("Starting. macOS may be asking for permission.".into())) }
-                let started = Insert::start(&target).map(|insert| running = Some((target, insert)));
+                let started = Insert::start(&target, music).map(|insert| running = Some((target, insert)));
                 failed = started.is_err();
                 started
             }
@@ -50,6 +52,20 @@ pub fn keep_running(program: &str, card: &str, report: impl Fn(Result<()>)) {
             report(Err("The sound stopped flowing. Starting again.".into()));
         }
     }
+}
+
+/// What the audio thread needs to add our sounds.
+pub struct Music {
+    pub shared: Arc<Shared>,
+    pub sounds: Arc<Vec<Sound>>,
+    pub link: Arc<AblLink>,
+}
+
+/// Belongs to the audio thread while the Insert runs.
+struct Player {
+    engine: Engine,
+    link: Arc<AblLink>,
+    session: SessionState,
 }
 
 #[derive(PartialEq)]
@@ -75,11 +91,19 @@ struct Insert {
     tap: u32,
     device: u32,
     callback: AudioDeviceIOProcID,
+    /// Freed last, once the audio thread no longer uses it.
+    player: Option<Box<Player>>,
 }
 
 impl Insert {
-    fn start(target: &Target) -> Result<Self> {
+    fn start(target: &Target, music: &Music) -> Result<Self> {
         let mut insert = Self::default();
+        let player = insert.player.insert(Box::new(Player {
+            engine: Engine::new(music.shared.clone(), music.sounds.clone(), target.rate),
+            link: music.link.clone(),
+            session: SessionState::new(),
+        }));
+        let player: *mut Player = &mut **player;
         let uid = string(target.card, kAudioDevicePropertyDeviceUID)?;
         let processes: Vec<_> = target.processes.iter().map(|p| NSNumber::new_u32(*p)).collect();
         unsafe {
@@ -118,7 +142,7 @@ impl Insert {
             check("setting the block size", AudioObjectSetPropertyData(
                 insert.device, NonNull::from(&mut address), 0, null(), 4, NonNull::from(&mut frames).cast()))?;
             check("adding the callback", AudioDeviceCreateIOProcID(
-                insert.device, Some(pass), null_mut(), NonNull::from(&mut insert.callback)))?;
+                insert.device, Some(pass), player.cast(), NonNull::from(&mut insert.callback)))?;
             // The first start waits here while macOS asks for permission.
             check("starting audio", AudioDeviceStart(insert.device, insert.callback))?;
         }
@@ -142,14 +166,21 @@ impl Drop for Insert {
 
 /// Runs on the audio thread: it must not wait, allocate or print.
 unsafe extern "C-unwind" fn pass(
-    _: u32, _: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, _: NonNull<AudioTimeStamp>,
-    output: NonNull<AudioBufferList>, _: NonNull<AudioTimeStamp>, _: *mut c_void,
+    _: u32, _: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, heard: NonNull<AudioTimeStamp>,
+    output: NonNull<AudioBufferList>, _: NonNull<AudioTimeStamp>, player: *mut c_void,
 ) -> i32 {
     unsafe {
         // The card's own inputs (the controller's microphone) come first; the tap is always last.
         if let (Some(from), Some(to)) = (buffers(input).last(), buffers(output).first()) {
+            let channels = to.mNumberChannels as usize;
             let (from, to) = (samples(from), samples(to));
             if from.len() == to.len() { to.copy_from_slice(from) } else { to.fill(0.0) }
+            let Player { engine, link, session } = &mut *player.cast::<Player>();
+            // The moment the DJ software meant this sound for. Using it, and not the later moment
+            // when it leaves the card, keeps our sounds on the beat of the delayed track.
+            let time = (AudioConvertHostTimeToNanos(heard.as_ref().mHostTime) / 1000) as i64;
+            link.capture_audio_session_state(session);
+            engine.process(to, channels, Clock { time, beat: session.beat_at_time(time, 4.0), tempo: session.tempo() });
         }
     }
     BLOCKS.fetch_add(1, Relaxed);
