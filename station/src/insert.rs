@@ -1,0 +1,233 @@
+//! The macOS Insert: takes the DJ software's output to the controller's sound card, silences
+//! the original and plays it back on the same card, channel for channel. See docs/adr/0002.
+
+use objc2::{AllocAnyThread, rc::{Retained, autoreleasepool}, runtime::AnyObject};
+use objc2_core_audio::*;
+use objc2_core_audio_types::*;
+use objc2_core_foundation::CFDictionary;
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
+use std::{
+    ffi::{CStr, c_void},
+    ptr::{NonNull, null, null_mut},
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    time::Duration,
+};
+
+type Result<T> = std::result::Result<T, String>;
+
+const BLOCK_FRAMES: u32 = 128;
+
+/// Counts audio blocks, so the watching thread can tell when sound stops flowing.
+static BLOCKS: AtomicU64 = AtomicU64::new(0);
+
+/// Keeps the Insert running for as long as the Station does, and reports each change:
+/// `Ok` while sound passes through, otherwise what it is waiting for.
+pub fn keep_running(program: &str, card: &str, report: impl Fn(Result<()>)) {
+    let mut running: Option<(Target, Insert)> = None;
+    let mut failed = false;
+    loop {
+        let found = Target::find(program, card);
+        // A restarted program, a replugged card or a new sample rate all need a new Insert.
+        if running.as_ref().is_some_and(|(target, _)| found.as_ref() != Ok(target)) {
+            running = None;
+        }
+        let state = match (&running, found) {
+            (Some(_), _) => Ok(()),
+            (None, Err(waiting)) => Err(waiting),
+            (None, Ok(target)) => {
+                // A retry keeps showing why the last try failed.
+                if !failed { report(Err("Starting. macOS may be asking for permission.".into())) }
+                let started = Insert::start(&target).map(|insert| running = Some((target, insert)));
+                failed = started.is_err();
+                started
+            }
+        };
+        report(state);
+        let before = BLOCKS.load(Relaxed);
+        std::thread::sleep(Duration::from_secs(1));
+        if running.is_some() && BLOCKS.load(Relaxed) == before {
+            running = None;
+            report(Err("The sound stopped flowing. Starting again.".into()));
+        }
+    }
+}
+
+#[derive(PartialEq)]
+struct Target {
+    processes: Vec<u32>,
+    card: u32,
+    channels: u32,
+    rate: f64,
+}
+
+impl Target {
+    fn find(program: &str, card: &str) -> Result<Self> {
+        let card = find_card(card)?;
+        let processes = find_processes(program)?;
+        let format = output_format(card)?;
+        Ok(Self { processes, card, channels: format.mChannelsPerFrame, rate: format.mSampleRate })
+    }
+}
+
+/// What macOS has made for us. Zero or `None` means not made yet, so a failed start cleans up too.
+#[derive(Default)]
+struct Insert {
+    tap: u32,
+    device: u32,
+    callback: AudioDeviceIOProcID,
+}
+
+impl Insert {
+    fn start(target: &Target) -> Result<Self> {
+        let mut insert = Self::default();
+        let uid = string(target.card, kAudioDevicePropertyDeviceUID)?;
+        let processes: Vec<_> = target.processes.iter().map(|p| NSNumber::new_u32(*p)).collect();
+        unsafe {
+            let description = CATapDescription::initWithProcesses_andDeviceUID_withStream(
+                CATapDescription::alloc(), &NSArray::from_retained_slice(&processes), &uid, 0);
+            description.setPrivate(true);
+            // The original comes back by itself if we stop or crash.
+            description.setMuteBehavior(CATapMuteBehavior::MutedWhenTapped);
+            check("creating the tap", AudioHardwareCreateProcessTap(Some(&description), &mut insert.tap))?;
+            let tapped: AudioStreamBasicDescription = one(insert.tap, kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal)?;
+            if (tapped.mChannelsPerFrame, tapped.mSampleRate) != (target.channels, target.rate) {
+                return Err(format!("The program's sound has {} channels at {} Hz, the sound card {} at {} Hz.",
+                    tapped.mChannelsPerFrame, tapped.mSampleRate, target.channels, target.rate));
+            }
+
+            let tap_uid = string(insert.tap, kAudioTapPropertyUID)?;
+            let (yes, no) = (NSNumber::new_bool(true), NSNumber::new_bool(false));
+            let card = dictionary(&[(kAudioSubDeviceUIDKey, &uid)]);
+            // No drift compensation: the tap and the card share one clock, and it would resample the music.
+            let tap = dictionary(&[(kAudioSubTapUIDKey, &tap_uid), (kAudioSubTapDriftCompensationKey, &no)]);
+            let own_uid = NSString::from_str(&format!("rmx-net-link-{}-{}", std::process::id(), insert.tap));
+            let combined = dictionary(&[
+                (kAudioAggregateDeviceNameKey, ns_string!("rmx-net-link")),
+                (kAudioAggregateDeviceUIDKey, &own_uid),
+                (kAudioAggregateDeviceMainSubDeviceKey, &uid),
+                (kAudioAggregateDeviceIsPrivateKey, &yes),
+                (kAudioAggregateDeviceSubDeviceListKey, &NSArray::from_retained_slice(&[card])),
+                (kAudioAggregateDeviceTapListKey, &NSArray::from_retained_slice(&[tap])),
+            ]);
+            // NSDictionary and CFDictionary are the same object to macOS.
+            let combined = &*(Retained::as_ptr(&combined) as *const CFDictionary);
+            check("creating the combined device", AudioHardwareCreateAggregateDevice(combined, NonNull::from(&mut insert.device)))?;
+
+            let mut address = address(kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal);
+            let mut frames = BLOCK_FRAMES;
+            check("setting the block size", AudioObjectSetPropertyData(
+                insert.device, NonNull::from(&mut address), 0, null(), 4, NonNull::from(&mut frames).cast()))?;
+            check("adding the callback", AudioDeviceCreateIOProcID(
+                insert.device, Some(pass), null_mut(), NonNull::from(&mut insert.callback)))?;
+            // The first start waits here while macOS asks for permission.
+            check("starting audio", AudioDeviceStart(insert.device, insert.callback))?;
+        }
+        Ok(insert)
+    }
+}
+
+impl Drop for Insert {
+    fn drop(&mut self) {
+        // The card may already be gone, so failures here mean there is nothing left to clean up.
+        unsafe {
+            if self.callback.is_some() {
+                AudioDeviceStop(self.device, self.callback);
+                AudioDeviceDestroyIOProcID(self.device, self.callback);
+            }
+            if self.device != 0 { AudioHardwareDestroyAggregateDevice(self.device); }
+            if self.tap != 0 { AudioHardwareDestroyProcessTap(self.tap); }
+        }
+    }
+}
+
+/// Runs on the audio thread: it must not wait, allocate or print.
+unsafe extern "C-unwind" fn pass(
+    _: u32, _: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, _: NonNull<AudioTimeStamp>,
+    output: NonNull<AudioBufferList>, _: NonNull<AudioTimeStamp>, _: *mut c_void,
+) -> i32 {
+    unsafe {
+        // The card's own inputs (the controller's microphone) come first; the tap is always last.
+        if let (Some(from), Some(to)) = (buffers(input).last(), buffers(output).first()) {
+            let (from, to) = (samples(from), samples(to));
+            if from.len() == to.len() { to.copy_from_slice(from) } else { to.fill(0.0) }
+        }
+    }
+    BLOCKS.fetch_add(1, Relaxed);
+    0
+}
+
+unsafe fn buffers<'a>(list: NonNull<AudioBufferList>) -> &'a [AudioBuffer] {
+    unsafe {
+        let list = list.as_ptr();
+        std::slice::from_raw_parts((&raw const (*list).mBuffers).cast(), (*list).mNumberBuffers as usize)
+    }
+}
+
+unsafe fn samples<'a>(buffer: &AudioBuffer) -> &'a mut [f32] {
+    if buffer.mData.is_null() { return &mut [] }
+    unsafe { std::slice::from_raw_parts_mut(buffer.mData.cast(), buffer.mDataByteSize as usize / 4) }
+}
+
+fn check(what: &str, status: i32) -> Result<()> {
+    if status == 0 { Ok(()) } else { Err(format!("macOS refused {what} ({status}).")) }
+}
+
+fn address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: 0 }
+}
+
+/// Reads a property as a list of plain values. `T` must match what Core Audio stores there.
+fn list<T: Copy>(object: u32, selector: u32, scope: u32) -> Result<Vec<T>> {
+    let mut address = address(selector, scope);
+    let mut size = 0u32;
+    unsafe {
+        check("reading a property size", AudioObjectGetPropertyDataSize(
+            object, NonNull::from(&mut address), 0, null(), NonNull::from(&mut size)))?;
+        let mut data = Vec::<T>::with_capacity(size as usize / size_of::<T>());
+        check("reading a property", AudioObjectGetPropertyData(
+            object, NonNull::from(&mut address), 0, null(), NonNull::from(&mut size),
+            NonNull::new(data.as_mut_ptr()).unwrap().cast()))?;
+        data.set_len(size as usize / size_of::<T>());
+        Ok(data)
+    }
+}
+
+fn one<T: Copy>(object: u32, selector: u32, scope: u32) -> Result<T> {
+    list(object, selector, scope)?.first().copied().ok_or("macOS returned an empty property.".into())
+}
+
+fn string(object: u32, selector: u32) -> Result<Retained<NSString>> {
+    let raw: *mut NSString = one(object, selector, kAudioObjectPropertyScopeGlobal)?;
+    unsafe { Retained::from_raw(raw) }.ok_or("macOS returned an empty name.".into())
+}
+
+fn contains(object: u32, selector: u32, wanted: &str) -> bool {
+    // Reading a name leaves a copy behind that only a pool frees, and this runs every second.
+    autoreleasepool(|_| string(object, selector).is_ok_and(|text| text.to_string().to_lowercase().contains(&wanted.to_lowercase())))
+}
+
+fn find_card(name: &str) -> Result<u32> {
+    let cards: Vec<u32> = list(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal)?;
+    cards.into_iter().find(|card| contains(*card, kAudioObjectPropertyName, name))
+        .ok_or_else(|| format!("{name} is not connected."))
+}
+
+/// Finds a program by a part of its bundle id. One program can use audio from several processes.
+fn find_processes(program: &str) -> Result<Vec<u32>> {
+    let mut found: Vec<u32> = list(kAudioObjectSystemObject as u32, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal)?;
+    found.retain(|process| contains(*process, kAudioProcessPropertyBundleID, program));
+    found.sort();
+    if found.is_empty() { Err(format!("{program} is not running, or has not used audio yet.")) } else { Ok(found) }
+}
+
+/// The format of the card's first output stream, the one the tap follows.
+fn output_format(card: u32) -> Result<AudioStreamBasicDescription> {
+    let stream: u32 = one(card, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)?;
+    one(stream, kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal)
+}
+
+fn dictionary(entries: &[(&CStr, &AnyObject)]) -> Retained<NSDictionary<NSString, AnyObject>> {
+    let keys: Vec<_> = entries.iter().map(|e| NSString::from_str(e.0.to_str().unwrap())).collect();
+    let keys: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    NSDictionary::from_slices(&keys, &entries.iter().map(|e| e.1).collect::<Vec<_>>())
+}

@@ -13,3 +13,10 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync",
 [dev-dependencies]
 futures-util = "0.3"
 tokio-tungstenite = "0.29"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"

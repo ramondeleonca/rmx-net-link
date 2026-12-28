@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>me.ramondeleonca.rmx-net-link</string>
+<key>CFBundleName</key><string>rmx-net-link</string>
+<key>CFBundleExecutable</key><string>station</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Takes the DJ software's sound so it can be passed on to the DJ controller.</string>
+<key>NSMicrophoneUsageDescription</key><string>The DJ controller's sound card also carries its microphone. Nothing is recorded.</string>
+</dict></plist>

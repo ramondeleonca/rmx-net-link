@@ -6,4 +6,5 @@ macOS is proven with Rekordbox and the FLX4: see the [Mac audio test](../../mac-
 
 ## Not proven yet
 
+- How to leave the Cue undelayed on macOS. The FLX4's four channels are one stream, and the tap silences all of it, so the Cue always arrives with the Master's delay.
 - That Rekordbox on Windows can send master and cue to a virtual card while the FLX4 is connected. Someone else must test this; Windows stays experimental until they do.

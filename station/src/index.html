@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>rmx-net-link</title>
-<!-- shortcut: shows Link only, replaced by the React Panel. -->
+<!-- shortcut: shows Link and sound status only, replaced by the React Panel. -->
 <style>
   body { margin: 0; min-height: 100dvh; display: grid; place-content: center; gap: 1.5rem; text-align: center;
          background: #111; color: #eee; font: 1.25rem system-ui }
@@ -15,6 +15,7 @@
 <div id="tempo">--</div>
 <div id="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div id="status" role="status">Connecting</div>
+<div id="sound" role="status"></div>
 <script>
   const at = id => document.getElementById(id)
   const micros = () => performance.now() * 1000
@@ -31,6 +32,8 @@
         link = message
         at('tempo').textContent = link.tempo.toFixed(2)
         at('status').textContent = link.peers ? `Link: ${link.peers} other program${link.peers > 1 ? 's' : ''}` : 'Link: nobody else yet'
+      } else if (message.type === 'insert') {
+        at('sound').textContent = message.running ? 'Sound: passing through' : `Sound: ${message.waiting}`
       } else if (message.type === 'pong') {
         const sent = pings.get(message.id), now = micros()
         pings.delete(message.id)
@@ -39,7 +42,7 @@
     }
     socket.onclose = () => {
       clearInterval(timer); link = null; clocks = []; pings.clear()
-      at('tempo').textContent = '--'; at('status').textContent = 'Connection lost, retrying'
+      at('tempo').textContent = '--'; at('status').textContent = 'Connection lost, retrying'; at('sound').textContent = ''
       setTimeout(connect, 1000)
     }
   }

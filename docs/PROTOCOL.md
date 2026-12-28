@@ -2,7 +2,7 @@
 
 Connect to `/ws` on the Station. Every message is a JSON object with a `type`. Ignore types and fields you don't know: more will come.
 
-There are no controls yet, and the Station never changes the Link Session. It listens on `127.0.0.1:4730` by default, because Pairing isn't built.
+There are no controls yet, and the Station never sets the tempo of a Link Session it joins. If it is the first program there, it starts one at 120 BPM. It listens on `127.0.0.1:4730` by default, because Pairing isn't built.
 
 ## From the Station
 
@@ -15,6 +15,12 @@ There are no controls yet, and the Station never changes the Link Session. It li
 - `peers`: other Link programs in the session. With 0, tempo and beat are the Station's own.
 
 The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `now` on the Station's clock.
+
+`insert`: sent on connecting and on each change. It says whether the DJ software's sound passes through the Station.
+
+    {"type":"insert","running":false,"waiting":"DDJ-FLX4 is not connected."}
+
+- `waiting`: what is missing, as text for a person. `null` while `running`.
 
 `pong`: answers a `ping` with the same `id` and the Station's clock.
 

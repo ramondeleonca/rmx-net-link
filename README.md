@@ -4,8 +4,10 @@ A remix station in the style of the RMX-1000, played from your phone. It runs on
 
 Built so far:
 
-- [mac-audio-test](mac-audio-test): proves the way in between Rekordbox and the sound card on macOS.
-- [station](station): follows Ableton Link and shares it over [WebSocket](docs/PROTOCOL.md). Run `cargo run --release` in that folder and open the address it prints. Building needs CMake and libclang.
+- [station](station): sits between Rekordbox and the DDJ-FLX4 on macOS, follows Ableton Link and shares it over [WebSocket](docs/PROTOCOL.md). It adds no sounds yet.
+- [mac-audio-test](mac-audio-test): measures the delay the Station adds.
+
+Turn Link on in Rekordbox first: if the Station is alone, it starts a Link session at 120 BPM and Rekordbox would join that. Then run `station/run.sh` and open the address it prints. It waits for Rekordbox and the FLX4, and Ctrl-C stops it. macOS asks for permission the first time. If you refuse, Rekordbox may go silent while the Station runs. It needs macOS 14.2 or later, and Rust, CMake and libclang to build.
 
 Start with [what we are building](docs/SPEC.md), the [glossary](GLOSSARY.md) and the [decisions](docs/adr).
 

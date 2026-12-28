@@ -1,5 +1,9 @@
-//! The Station, so far: follows the Link Session and shares it over WebSocket.
+//! The Station, so far: passes the DJ software's sound through to the controller, follows the
+//! Link Session and shares both over WebSocket.
 //! The messages are described in docs/PROTOCOL.md.
+
+#[cfg(target_os = "macos")]
+mod insert;
 
 use axum::{
     Router,
@@ -48,15 +52,24 @@ impl Timeline {
     }
 }
 
+/// `Ok` while sound passes through, otherwise what the Insert is waiting for.
+type InsertState = Result<(), String>;
+
+fn insert_message(state: &InsertState) -> Message {
+    Message::text(json!({ "type": "insert", "running": state.is_ok(), "waiting": state.as_ref().err() }).to_string())
+}
+
 #[derive(Clone)]
 struct Station {
     link: Arc<AblLink>,
     timeline: watch::Receiver<Timeline>,
+    insert: watch::Receiver<InsertState>,
 }
 
 impl Station {
-    /// Joins the Link Session. It only ever reads it, so it cannot change the DJ's tempo.
-    fn start() -> Self {
+    /// Joins the Link Session and never sets its tempo. If nobody is there yet, it starts one at
+    /// 120 BPM, which programs that join later adopt.
+    fn start(insert: watch::Receiver<InsertState>) -> Self {
         let link = Arc::new(AblLink::new(120.0));
         link.enable(true);
         let mut session = SessionState::new();
@@ -74,7 +87,7 @@ impl Station {
                 });
             }
         });
-        Self { link, timeline }
+        Self { link, timeline, insert }
     }
 
     fn answer(&self, text: &str) -> Message {
@@ -87,9 +100,11 @@ impl Station {
 
     async fn serve(mut self, mut socket: WebSocket) {
         self.timeline.mark_changed();
+        self.insert.mark_changed();
         loop {
             let reply = tokio::select! {
                 Ok(()) = self.timeline.changed() => self.timeline.borrow_and_update().message(),
+                Ok(()) = self.insert.changed() => insert_message(&self.insert.borrow_and_update()),
                 received = socket.recv() => match received {
                     Some(Ok(Message::Text(text))) => self.answer(&text),
                     Some(Ok(Message::Binary(_))) => self.answer(""),
@@ -115,10 +130,38 @@ impl Station {
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     // Only this computer can connect until Pairing exists, unless the DJ names another address.
-    let address = std::env::args().nth(1).unwrap_or("127.0.0.1:4730".into());
+    let mut args = std::env::args().skip(1);
+    let address = args.next().unwrap_or("127.0.0.1:4730".into());
+    let program = args.next().unwrap_or("rekordbox".into());
+    let card = args.next().unwrap_or("DDJ-FLX4".into());
     let listener = TcpListener::bind(&address).await?;
     println!("open http://{}", listener.local_addr()?);
-    axum::serve(listener, Station::start().router()).await
+    let insert = start_insert(program, card);
+    axum::serve(listener, Station::start(insert).router()).await
+}
+
+#[cfg(target_os = "macos")]
+fn start_insert(program: String, card: String) -> watch::Receiver<InsertState> {
+    let (sender, state) = watch::channel(Err("Starting.".into()));
+    std::thread::spawn(move || {
+        insert::keep_running(&program, &card, |now| {
+            sender.send_if_modified(|last| {
+                let changed = *last != now;
+                if changed {
+                    println!("sound: {}", now.as_ref().err().map_or("passing through", |waiting| waiting));
+                    *last = now;
+                }
+                changed
+            });
+        })
+    });
+    state
+}
+
+/// The Windows Insert waits for a test of the virtual sound card. See docs/adr/0002.
+#[cfg(not(target_os = "macos"))]
+fn start_insert(_: String, _: String) -> watch::Receiver<InsertState> {
+    watch::channel(Err("Passing sound through works only on macOS so far.".into())).1
 }
 
 #[cfg(test)]
@@ -138,10 +181,14 @@ mod tests {
         assert!(sent.is_outdated_by(&Timeline { peers: 2, ..later }));
     }
 
-    async fn connect() -> impl StreamExt<Item = tungstenite::Result<tungstenite::Message>> + SinkExt<tungstenite::Message> + Unpin {
+    fn waiting() -> (watch::Sender<InsertState>, watch::Receiver<InsertState>) {
+        watch::channel(Err("no card".into()))
+    }
+
+    async fn connect(insert: watch::Receiver<InsertState>) -> impl StreamExt<Item = tungstenite::Result<tungstenite::Message>> + SinkExt<tungstenite::Message> + Unpin {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, Station::start().router()).await });
+        tokio::spawn(async move { axum::serve(listener, Station::start(insert).router()).await });
         connect_async(format!("ws://{address}/ws")).await.unwrap().0
     }
 
@@ -152,8 +199,10 @@ mod tests {
 
     #[tokio::test]
     async fn greets_answers_pings_and_survives_nonsense() {
-        let mut socket = connect().await;
-        assert_eq!(next(&mut socket).await["type"], "link");
+        let mut socket = connect(waiting().1).await;
+        let greeting = [next(&mut socket).await, next(&mut socket).await];
+        assert!(greeting.iter().any(|m| m["type"] == "link"));
+        assert!(greeting.iter().any(|m| m["type"] == "insert" && m["running"] == false && m["waiting"] == "no card"));
         for (sent, expected) in [("not json", "error"), (r#"{"type":"ping","id":7}"#, "pong")] {
             let _ = socket.send(sent.into()).await;
             let answer = loop {
@@ -165,18 +214,32 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn tells_when_sound_starts_passing_through() {
+        let (sender, state) = waiting();
+        let mut socket = connect(state).await;
+        while next(&mut socket).await["type"] != "insert" {}
+        sender.send(Ok(())).unwrap();
+        let message = loop {
+            let message = next(&mut socket).await;
+            if message["type"] == "insert" { break message }
+        };
+        assert!(message["running"] == true && message["waiting"].is_null());
+    }
+
     /// Joins whatever Link Session is on the network, without changing it.
     #[tokio::test]
     #[ignore = "needs a network that lets Link through"]
     async fn agrees_with_another_link_program() {
         let other = AblLink::new(97.0);
         other.enable(true);
-        let mut socket = connect().await;
+        let mut socket = connect(waiting().1).await;
         let mut session = SessionState::new();
         let mut last = Value::Null;
         let settled = tokio::time::Instant::now() + Duration::from_secs(5);
         while let Ok(Some(Ok(message))) = tokio::time::timeout_at(settled, socket.next()).await {
-            last = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            if message["type"] == "link" { last = message }
         }
         let now = Timeline::read(&other, &mut session);
         let received = Timeline {
