@@ -30,4 +30,15 @@ Turn the volume down first. Check that `/tmp/pass.txt` says 4 channels, that mas
 | Dropped blocks | None |
 | Is the level unchanged? | Yes, with drift compensation off. With it on, peaks rose about 5% and the delay was 6.9 ms. |
 
-Not tested yet: Rekordbox, the FLX4 and its four channels, long runs, and a busy computer.
+2026-12-28, Rekordbox 7 and the DDJ-FLX4 at 44100 Hz, 128-frame blocks, runs of 21 s and 10 s:
+
+| Question | Result |
+| --- | --- |
+| Do all four channels come through? | Yes, with different levels on 1-2 and 3-4 |
+| How does it sound? | Normal, by ear |
+| Does the music continue after `kill -9`? | Yes, with no gap heard |
+| Dropped blocks | None |
+
+Rekordbox plays to the FLX4 and the Mac's speakers at once. The tap takes only the FLX4's part.
+
+Not tested yet: the delay on the FLX4 itself, the microphone, long runs, and a busy computer.
