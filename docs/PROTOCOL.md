@@ -64,6 +64,10 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 - `lost`: a device disconnected while touching the X-PAD or pulling the lever, and the sound goes on until someone sends `stop` or `keep`.
 - `names`: the four buttons of the current Bank. An empty name is an empty Slot.
 
+`cards`: sent on connecting and when someone chooses another sound card. `card` is the one the DJ software plays on, and `connected` lists those that can play.
+
+    {"type":"cards","card":"DDJ-FLX4","connected":["DDJ-FLX4","MacBook Air Speakers"]}
+
 `pairing`: only to programs on the Station's own computer. Holds `address`, `pin`, and `code`, an SVG image of the QR code.
 
 `pong`: answers a `ping` with the same `id` and the Station's clock.
@@ -84,6 +88,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 - `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link, whose own tempo stays as it is. A pause of over a second starts a new count.
 - `{"type":"bar"}` makes this moment the first beat of a bar, and keeps the tempo. Within an eighth of a beat of the Grid, only the count changes.
 - `{"type":"stop"}` ends the Roll and lets go of the lever. `{"type":"keep"}` keeps it and clears `lost`.
+- `{"type":"cards"}` asks for a fresh `cards` message. With `"card":"DDJ-FLX4"` it also chooses that sound card, which must be in `connected`, and keeps the choice for the next start.
 
 While touching the X-PAD or pulling the lever, send something at least every 3 seconds, such as a `ping`. After 4 seconds of silence the Station counts the device as lost.
 

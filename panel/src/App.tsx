@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { Body, SLICE, WHEEL } from './Body'
 import { Knob } from './Knob'
+import { prefs } from './prefs'
+import { Advanced, SettingsBar, useSettingsBar } from './Settings'
 import { gridBeat, meters, send, set, showSecret, useStation, type Controls, type Station } from './station'
 
 const ZONES = ['1/8', '1/4', '1/2', '1/1', '2/1']
 const HIT_KEYS = ['q', 'w', 'e', 'r']
-const NUDGE_STEP = 5
+/** A held Nudge button repeats, after a pause that keeps a tap a single step. */
+const REPEAT_AFTER = 400
+const REPEAT_EVERY = 90
+const FARTHEST_NUDGE = 100
 /** iPhones let no page go full screen, except one opened from the Home Screen. Only Apple has `standalone`. */
 const NEEDS_HOME_SCREEN = !document.fullscreenEnabled && (navigator as { standalone?: boolean }).standalone === false
 /** The loudness that lights each step of a meter, in dB below full scale. */
@@ -106,6 +111,8 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
   const { link, insert, pairing } = station
   const [pairingOpen, setPairingOpen] = useState(false)
   const [homeScreenOpen, setHomeScreenOpen] = useState(false)
+  const settings = useSettingsBar()
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [choosingBank, setChoosingBank] = useState(false)
   // While Overdub runs, Overdub and Hold act on lifting, unless a sound button was pressed meanwhile.
   const held = useRef<Held>(null)
@@ -132,7 +139,7 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
   const chooseBank = (bank: number) => (set({ bank }), setChoosingBank(false))
   const { nudge } = controls
   return (
-    <main className="panel">
+    <main className="panel" ref={settings.panel}>
       <div className="unit">
         <Body bank={controls.bank} />
 
@@ -145,8 +152,8 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
           : (document.fullscreenEnabled || NEEDS_HOME_SCREEN) && <button className="small" style={at(222, 84, 80, 26)} onClick={NEEDS_HOME_SCREEN ? () => setHomeScreenOpen(true) : fullScreen}>Full screen</button>}
 
         <Press className="led red" style={at(336, 24, 78, 30)} aria-pressed={controls.quantize} act={() => set({ quantize: !controls.quantize })}>Quantize</Press>
-        <Press className="key" style={at(336, 62, 37, 28)} aria-label="Nudge the grid earlier" act={() => set({ nudge: nudge - NUDGE_STEP })}>−</Press>
-        <Press className="key" style={at(377, 62, 37, 28)} aria-label="Nudge the grid later" act={() => set({ nudge: nudge + NUDGE_STEP })}>+</Press>
+        <Nudge nudge={nudge} way={-1} style={at(336, 62, 37, 28)} />
+        <Nudge nudge={nudge} way={1} style={at(377, 62, 37, 28)} />
         <Press className="plain" style={at(336, 93, 78, 18)} aria-label={`Nudge ${nudge} milliseconds. Reset`} act={() => set({ nudge: 0 })}>
           Nudge {nudge > 0 ? '+' : ''}{nudge} ms
         </Press>
@@ -159,6 +166,10 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         <Press className={`led red${controls.listen && (controls.heard === null || controls.tapped) ? ' unsure' : ''}`} style={at(538, 49, 62, 26)} aria-pressed={controls.listen}
           aria-description={controls.heard === null ? 'No beat heard yet' : 'Following the beat it hears'} act={() => set({ listen: !controls.listen })}>Listen</Press>
         <Press className="key round" style={at(551, 78, 36, 36)} aria-pressed={!!controls.tapped} act={() => send({ type: 'tap' })}>Tap</Press>
+        <button className="key round gear" style={at(866, 36, 36, 36)} aria-label="Settings" aria-expanded={settings.open} aria-controls="settings"
+          onClick={() => settings.toggle(!settings.open)}>
+          <svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="5.600" strokeWidth="3.400" /><circle r="8.800" strokeWidth="3" strokeDasharray="3.456 3.456" /></svg>
+        </button>
         <button className="slide" role="switch" aria-checked={controls.quantize_hits} aria-label="Hits wait for the grid" style={at(910, 22, 76, 64)}
           onClick={() => set({ quantize_hits: !controls.quantize_hits })}>
           <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
@@ -209,6 +220,7 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         ))}
         <Lever depth={controls.release} name={RELEASES[controls.release_fx]} />
       </div>
+      <SettingsBar open={settings.open} onAdvanced={() => setAdvancedOpen(true)} onClose={() => settings.toggle(false)} />
       {controls.lost && (
         <div className="lost" role="alert">
           <span>A device disconnected while holding {controls.release ? 'the Release lever' : 'a roll'}. It is still on.</span>
@@ -217,9 +229,35 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         </div>
       )}
       <p className="sideways">Turn your phone sideways to play.</p>
+      {advancedOpen && <Advanced cards={station.cards} insert={insert} onClose={() => setAdvancedOpen(false)} />}
       {homeScreenOpen && <HomeScreen onClose={() => setHomeScreenOpen(false)} />}
       {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
     </main>
+  )
+}
+
+/** Moves the grid by one step, and goes on while it is held. */
+function Nudge({ nudge, way, style }: { nudge: number; way: 1 | -1; style: CSSProperties }) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const stop = () => clearTimeout(timer.current)
+  useEffect(() => stop, [])
+  const step = (from: number) => {
+    const next = Math.max(-FARTHEST_NUDGE, Math.min(FARTHEST_NUDGE, from + way * prefs.nudge))
+    set({ nudge: next })
+    return next
+  }
+  return (
+    <button className="key" style={style} aria-label={way < 0 ? 'Nudge the grid earlier' : 'Nudge the grid later'}
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        stop()
+        // Counts by itself, because the Station's answer may come later than the next step.
+        let at = step(nudge)
+        const again = () => { at = step(at); timer.current = setTimeout(again, REPEAT_EVERY) }
+        timer.current = setTimeout(again, REPEAT_AFTER)
+      }}
+      onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
+      onClick={event => event.detail === 0 && step(nudge)}>{way < 0 ? '−' : '+'}</button>
   )
 }
 
