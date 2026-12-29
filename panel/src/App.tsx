@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { Body, SLICE, WHEEL } from './Body'
+import { tick } from './haptics'
 import { Knob } from './Knob'
 import { prefs } from './prefs'
-import { Advanced, SettingsBar, useSettingsBar } from './Settings'
+import { Advanced, SettingsBar, Tick, useSettingsBar } from './Settings'
 import { gridBeat, meters, send, set, showSecret, useStation, type Controls, type Station } from './station'
 
 const ZONES = ['1/8', '1/4', '1/2', '1/1', '2/1']
@@ -91,11 +92,11 @@ const pad = (zone: number | null) => send({ type: 'pad', zone })
 type Held = { name: 'delete' | 'mute'; used: boolean } | null
 
 /** Acts on touch, because browsers send no click for a second finger while the first one plays. */
-function Press({ act, ...rest }: { act: () => void } & Omit<ComponentProps<'button'>, 'onClick' | 'onPointerDown' | 'onKeyDown'>) {
+function Press({ act, children, ...rest }: { act: () => void } & Omit<ComponentProps<'button'>, 'onClick' | 'onPointerDown' | 'onKeyDown'>) {
   return (
     <button {...rest} onPointerDown={act}
       onClick={event => event.detail === 0 && act()} // from a keyboard or a screen reader
-      onKeyDown={event => event.repeat && event.preventDefault()} />
+      onKeyDown={event => event.repeat && event.preventDefault()}>{children}<Tick /></button>
   )
 }
 
@@ -168,11 +169,11 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         <Press className="key round" style={at(551, 78, 36, 36)} aria-pressed={!!controls.tapped} act={() => send({ type: 'tap' })}>Tap</Press>
         <button className="key round gear" style={at(866, 36, 36, 36)} aria-label="Settings" aria-expanded={settings.open} aria-controls="settings"
           onClick={() => settings.toggle(!settings.open)}>
-          <svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="5.600" strokeWidth="3.400" /><circle r="8.800" strokeWidth="3" strokeDasharray="3.456 3.456" /></svg>
+          <svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="5.600" strokeWidth="3.400" /><circle r="8.800" strokeWidth="3" strokeDasharray="3.456 3.456" /></svg><Tick />
         </button>
         <button className="slide" role="switch" aria-checked={controls.quantize_hits} aria-label="Hits wait for the grid" style={at(910, 22, 76, 64)}
           onClick={() => set({ quantize_hits: !controls.quantize_hits })}>
-          <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
+          <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span><Tick />
         </button>
 
         <Press className="led amber" style={at(20, 125, 52, 27)} aria-label="Effects on the track" aria-pressed={controls.fx_input} act={() => set({ fx_input: !controls.fx_input })}>Input</Press>
@@ -206,14 +207,14 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
             ))}
           </>}
         <button className={`led green${controls.overdub && !controls.loop.some(Boolean) ? ' ready' : ''}`} style={at(506, 262, 50, 42)} aria-label="Overdub"
-          aria-pressed={controls.overdub} {...holding('delete', () => set({ overdub: !controls.overdub }), () => set({ overdub: false }))} />
+          aria-pressed={controls.overdub} {...holding('delete', () => set({ overdub: !controls.overdub }), () => set({ overdub: false }))}><Tick /></button>
 
         <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} style={at(30, 312, 64, 106)}
           format={value => `${Math.round(value * 100)}%`} onChange={level => set({ level })} />
         <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} style={at(118, 312, 64, 106)}
           format={value => `${value > 0 ? '+' : ''}${value}`} onChange={pitch => set({ pitch })} />
         <Strip zone={controls.zone} rolls={controls.rolled === null ? 'the track' : controls.names[controls.rolled]} />
-        <button className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} {...holding('mute', () => set({ hold: !controls.hold }))}>Hold</button>
+        <button className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} {...holding('mute', () => set({ hold: !controls.hold }))}>Hold<Tick /></button>
 
         {RELEASES.map((name, i) => (
           <Press key={name} className="kind" style={at(909 + 26 * i, 112, 26, 36)} aria-pressed={controls.release_fx === i} act={() => set({ release_fx: i })}>{name}</Press>
@@ -257,7 +258,7 @@ function Nudge({ nudge, way, style }: { nudge: number; way: 1 | -1; style: CSSPr
         timer.current = setTimeout(again, REPEAT_AFTER)
       }}
       onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
-      onClick={event => event.detail === 0 && step(nudge)}>{way < 0 ? '−' : '+'}</button>
+      onClick={event => event.detail === 0 && step(nudge)}>{way < 0 ? '−' : '+'}<Tick /></button>
   )
 }
 
@@ -289,7 +290,11 @@ function Wheel({ controls }: { controls: Controls }) {
 function Lever({ depth, name }: { depth: number; name: string }) {
   const from = useRef<{ id: number; y: number } | null>(null)
   const sent = useRef(0)
-  const pull = (depth: number) => { if (depth !== sent.current) send({ type: 'release', depth: (sent.current = depth) }) }
+  const pull = (depth: number) => {
+    if (depth === sent.current) return
+    if (!sent.current) tick()
+    send({ type: 'release', depth: (sent.current = depth) })
+  }
   const letGo = () => {
     from.current = null
     // Also ends a pull that a lost device left behind.
@@ -327,7 +332,9 @@ function Strip({ zone, rolls }: { zone: number | null; rolls: string }) {
   const sent = useRef<number | null>(null)
   const follow = () => {
     const zone = fingers.current.at(-1)?.zone ?? null
-    if (zone !== sent.current) pad((sent.current = zone))
+    if (zone === sent.current) return
+    if (zone !== null) tick()
+    pad((sent.current = zone))
   }
   const touch = (event: PointerEvent) => {
     if (event.type === 'pointerdown') {
@@ -349,7 +356,7 @@ function Strip({ zone, rolls }: { zone: number | null; rolls: string }) {
   return (
     <div className="strip" style={at(206, 326, 272, 88)} role="group" aria-label={`X-PAD, rolls ${rolls}. Keys 1 to 5.`}
       onPointerDown={touch} onPointerMove={touch} onPointerUp={lift} onPointerCancel={lift}>
-      {ZONES.map((name, i) => <span key={name} className={i === zone ? 'zone on' : 'zone'}><b>{name}</b></span>)}
+      {ZONES.map((name, i) => <span key={name} className={i === zone ? 'zone on' : 'zone'}><b>{name}</b><Tick /></span>)}
     </div>
   )
 }

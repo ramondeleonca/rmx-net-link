@@ -13,20 +13,19 @@ button:disabled { cursor: default }
 @property --depth { syntax: '<number>'; inherits: true; initial-value: 0 }
 
 /* One unit, --u, is a thousandth of the width of the whole device. All of it scales together.
-   The unit never moves when the settings bar slides out: it leaves room for the bar from the start,
-   and is centered as far as that allows. */
+   Settings.tsx makes room for the settings bar while it is open. */
 .panel {
   height: 100dvh; display: grid; place-items: start center; overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   --width: 100vw - env(safe-area-inset-left) - env(safe-area-inset-right);
   --height: 100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom);
-  --u: min((var(--width) - 8px) / 1000, (var(--height) - 6px) / 498);
-  --top: min((var(--height) - 440 * var(--u)) / 2, var(--height) - 498 * var(--u) - 3px);
+  --u: min((var(--width) - 8px) / 1000, (var(--height) - 6px) / 440);
+  --top: (var(--height) - 440 * var(--u)) / 2;
 }
-.unit, .drawer { grid-area: 1 / 1; margin-top: calc(var(--top)) }
+.unit, .drawer { grid-area: 1 / 1; margin-top: calc(var(--top)); transform-origin: top; translate: 0 var(--shift, 0px); scale: var(--shrink, 1); transition: translate .28s cubic-bezier(.2, .8, .3, 1), scale .28s cubic-bezier(.2, .8, .3, 1) }
 /* Always a layer of its own. Otherwise browsers make it one only while the bar moves behind it, and
    draw its details slightly differently each time. */
-.unit { will-change: transform; z-index: 1; position: relative; width: calc(1000 * var(--u)); height: calc(440 * var(--u)); font-size: calc(12 * var(--u)); filter: drop-shadow(0 calc(8 * var(--u)) calc(14 * var(--u)) #000a) }
+.unit { will-change: transform, translate, scale; z-index: 1; position: relative; width: calc(1000 * var(--u)); height: calc(440 * var(--u)); font-size: calc(12 * var(--u)); filter: drop-shadow(0 calc(8 * var(--u)) calc(14 * var(--u)) #000a) }
 .unit > * { position: absolute }
 .unit > button { min-height: 0; padding: 0; text-transform: uppercase; line-height: 1.05 }
 /* The finger may land a little beside a control. */
@@ -64,7 +63,8 @@ button:disabled { cursor: default }
 .bar .close { width: calc(36 * var(--u)); padding: 0 }
 .choices { display: flex; align-items: center }
 .choices span { margin-right: calc(10 * var(--u)); color: #c9cacc }
-.choices button { background: #0b0c0c; border: 1px solid #45474b; border-radius: 0; margin-left: -1px; color: #a5a5a7 }
+.tick { appearance: auto; position: absolute; z-index: 1; inset: calc(-4 * var(--u)); width: auto; height: auto; min-height: 0; padding: 0; opacity: 0; pointer-events: auto; touch-action: none }
+.choices button { padding: 0 calc(10 * var(--u)); background: #0b0c0c; border: 1px solid #45474b; border-radius: 0; margin-left: -1px; color: #a5a5a7 }
 .choices button:nth-of-type(1) { border-radius: calc(5 * var(--u)) 0 0 calc(5 * var(--u)) }
 .choices button:last-child { border-radius: 0 calc(5 * var(--u)) calc(5 * var(--u)) 0 }
 .choices button[aria-pressed=true] { z-index: 1; color: #a4f566; border-color: #7fe03a; background: #1b2a12 }
@@ -139,7 +139,7 @@ button:disabled { cursor: default }
 .playing::before { background: #ff4a3a }
 
 /* Only the knob itself grows while it is held. */
-.knob { display: grid; grid-template-rows: calc(12 * var(--u)) 1fr calc(12 * var(--u)); justify-items: center; align-items: center; touch-action: none; cursor: ns-resize; text-transform: uppercase; line-height: 1 }
+.knob { display: grid; grid-template-rows: calc(12 * var(--u)) 1fr calc(12 * var(--u)); justify-items: center; align-items: center; touch-action: none; cursor: move; text-transform: uppercase; line-height: 1 }
 .knob .label { font-size: calc(11 * var(--u)); white-space: nowrap }
 .knob .value { font-size: calc(12 * var(--u)); white-space: nowrap; font-variant-numeric: tabular-nums }
 .dial { position: relative; width: calc(58 * var(--u)); height: calc(58 * var(--u)); border-radius: 50%; transition: scale .12s ease-out;
@@ -192,6 +192,6 @@ dialog ol { padding-left: 1.4em; text-align: left }
 dialog li + li { margin-top: 6px }
 dialog b { user-select: text; -webkit-user-select: text }
 .pin { letter-spacing: .1em }
-@media (prefers-reduced-motion: reduce) { .dial, .slide i::after, .lever, .bar, .drawer[inert] .bar { transition: none } .ready { animation: none } }
+@media (prefers-reduced-motion: reduce) { .dial, .slide i::after, .lever, .unit, .drawer, .bar, .drawer[inert] .bar { transition: none } .ready { animation: none } }
 /* Listening, but no beat found yet. */
 .unsure { filter: brightness(.6) }

@@ -1,8 +1,14 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { softTick, tick } from './haptics'
 import { prefs } from './prefs'
 
 const SWEEP = 270
 const DOUBLE_TAP = 350
+/** After this many pixels a drag keeps its direction. A thumb moves in an arc, and its drift to the
+ * side must not count. */
+const DECIDED = 8
+/** A turning knob ticks softly this often: every 5%, or every step if those are bigger. */
+const NOTCH = 0.05
 /** Half the way the finger moves while the knob stays in its center, as a part of the full range. */
 const DETENT = 0.05
 /** Closer to the center than this, the knob jumps into it. */
@@ -31,10 +37,10 @@ type Props = {
   bare?: boolean
 }
 
-/** Drag up or down from anywhere on it, relative to the current value. It snaps into its center,
+/** Drag up or right for more, down or left for less, from anywhere on it, relative to the current value. It snaps into its center,
  * and a double tap returns it to where it rests. */
 export function Knob({ name, value, min, max, step, format, onChange, style, bare, fromLeft }: Props) {
-  const drag = useRef<{ id: number; y: number; from: number; value: number; turned: boolean } | null>(null)
+  const drag = useRef<{ id: number; x: number; y: number; along?: 'x' | 'y'; from: number; value: number; turned: boolean } | null>(null)
   const lastTap = useRef(-DOUBLE_TAP)
   const [held, setHeld] = useState<number | null>(null)
   const shown = held ?? value
@@ -45,11 +51,14 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
   const change = (next: number) => {
     const rounded = Math.min(max, Math.max(min, center + Math.round((next - center) / step) * step))
     if (drag.current) {
-      if (rounded === drag.current.value) return
+      const before = drag.current.value
+      if (rounded === before) return
       drag.current.value = rounded
       drag.current.turned = true
       setHeld(rounded)
-      if (rounded === rest) navigator.vibrate?.(10)
+      const notch = (value: number) => Math.round(value / Math.max(NOTCH, step))
+      if (rounded === rest) tick()
+      else if (notch(rounded) !== notch(before)) softTick()
     }
     onChange(rounded)
   }
@@ -58,13 +67,17 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
     event.currentTarget.setPointerCapture(event.pointerId)
     const again = event.timeStamp - lastTap.current < DOUBLE_TAP
     lastTap.current = event.timeStamp
-    drag.current = { id: event.pointerId, y: event.clientY, from: fromLeft ? turn(again ? rest : value) : again ? 0 : unsnap(turn(value)), value, turned: false }
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: fromLeft ? turn(again ? rest : value) : again ? 0 : unsnap(turn(value)), value, turned: false }
     setHeld(value)
     if (again) change(rest)
   }
   const move = (event: PointerEvent) => {
     if (drag.current?.id !== event.pointerId) return
-    const way = (drag.current.y - event.clientY) / prefs.travel
+    const right = event.clientX - drag.current.x
+    const up = drag.current.y - event.clientY
+    const along = drag.current.along ?? (Math.abs(right) > Math.abs(up) ? 'x' : 'y')
+    if (Math.hypot(right, up) > DECIDED) drag.current.along = along
+    const way = (along === 'x' ? right : up) / prefs.travel
     // A resting finger trembles, and must not undo a double tap or push a value.
     const to = drag.current.from + way
     if (way) change(center + (fromLeft ? to : snap(to)) * (max - min))
