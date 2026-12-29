@@ -22,8 +22,6 @@ button:disabled { cursor: default }
 .unit > button::after { content: ''; position: absolute; inset: calc(-4 * var(--u)) }
 .body { inset: 0; width: 100%; height: 100% }
 .print { fill: #e2e2e2; font-size: 11px; text-anchor: middle; white-space: pre }
-.off text { font-size: 9.5px; font-weight: 600 }
-.off .red text { fill: #a13a34 } .off .blue text { fill: #3f6ea8 }
 .bankmark rect { fill: #1a1b1c; stroke: #8b8b8d } .bankmark.on rect { fill: #8fe04a; stroke: #d6ffb0 }
 .print .bankmark.on text { fill: #0d1c04; font-weight: 700 }
 
@@ -74,10 +72,22 @@ button:disabled { cursor: default }
 .slide b { font-weight: 500; color: #77797c }
 .slide[aria-checked=false] b:first-child, .slide[aria-checked=true] b:last-child { color: #fff }
 
+/* The Scene wheel: each button is its own piece of one square, and touches count only inside it. */
+.unit > .scene { --c: 255 78 64; border: 0; background: none; color: rgb(var(--c)); font-size: calc(11 * var(--u)); outline-offset: -2px }
+.unit > .scene.blue, .glow.blue { --c: 74 150 255 }
+.unit > .scene::after { display: none }
+.scene span { position: absolute; left: 50%; top: 50%; display: grid; justify-items: center; line-height: 1 }
+.scene b { font-weight: 600 }
+.unit > .scene[aria-pressed=true], .unit > .scene:active { color: #fff; background: radial-gradient(closest-side, rgb(var(--c) / .55) 60%, rgb(var(--c)) 80%, rgb(var(--c) / .7)) }
+.unit > .scene:focus-visible { background: radial-gradient(closest-side, #fff3 60%, #fff5) }
+.glow { border-radius: 50%; pointer-events: none }
+.glow.red { --c: 255 62 48 }
+.glow.red, .glow.blue { background: rgb(var(--c) / calc(.25 + .75 * var(--amount))); box-shadow: inset 0 0 calc(12 * var(--u)) rgb(255 255 255 / calc(.15 + .5 * var(--amount))), 0 0 calc(26 * var(--u) * var(--amount)) rgb(var(--c)) }
+
 /* Only the knob itself grows while it is held. */
 .knob { display: grid; grid-template-rows: calc(12 * var(--u)) 1fr calc(12 * var(--u)); justify-items: center; align-items: center; touch-action: none; cursor: ns-resize; text-transform: uppercase; line-height: 1 }
-.knob .label { font-size: calc(11 * var(--u)) }
-.knob .value { font-size: calc(12 * var(--u)); font-variant-numeric: tabular-nums }
+.knob .label { font-size: calc(11 * var(--u)); white-space: nowrap }
+.knob .value { font-size: calc(12 * var(--u)); white-space: nowrap; font-variant-numeric: tabular-nums }
 .dial { position: relative; width: calc(58 * var(--u)); height: calc(58 * var(--u)); border-radius: 50%; transition: scale .12s ease-out;
   background: linear-gradient(#515256, #1b1c1d 55%, #080808); box-shadow: 0 calc(5 * var(--u)) calc(8 * var(--u)) #000b, 0 0 0 calc(1 * var(--u)) #050505 }
 .dial::before { content: ''; position: absolute; inset: 11%; z-index: 1; border-radius: 50%; background: linear-gradient(160deg, #46474b, #1f2022 50%, #121314); box-shadow: 0 0 0 1px #000, inset 0 1px 0 #fff3 }

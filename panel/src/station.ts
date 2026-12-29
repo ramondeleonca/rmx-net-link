@@ -16,6 +16,10 @@ export type Controls = {
   low: number
   mid: number
   high: number
+  scene: number | null
+  amount: number
+  sub1: number
+  sub2: number
   fx_input: boolean
   fx_xpad: boolean
   lost: boolean

@@ -10,6 +10,8 @@ mod insert;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod isolate;
 mod pairing;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod scene;
 mod sounds;
 
 use axum::{

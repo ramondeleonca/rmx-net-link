@@ -24,3 +24,7 @@ objc2-core-audio = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-core-foundation = "0.3"
 objc2-foundation = "0.3"
+
+# The sound tests run minutes of audio.
+[profile.test]
+opt-level = 2

@@ -15,9 +15,10 @@ Playable now on macOS: everything below except OVERDUB, the Station's own window
 - **X-PAD section**: kick, snare, clap, hi-hat, samples, Rolls of Sources and of the track, HOLD, OVERDUB, PITCH, LEVEL, QUANTIZE, NUDGE, TAP.
 - **Hits** are immediate. A setting makes them follow QUANTIZE.
 - **Samples** come from Bank folders on the computer. A `drums` folder replaces the built-in drums. No upload.
-- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. It looks like the hardware, drawn by us, without Pioneer's name or logo. Scene and Release FX are shown with their lights off.
+- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. It looks like the hardware, drawn by us, without Pioneer's name or logo. Release FX is shown with its lights off.
 - **Isolate FX**: isolator, cut/add, trans/roll and gate/drive, per band, on the track, the X-PAD section or both. Trans/roll follows QUANTIZE.
-- **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All rest at their center: they snap into it, and a double tap returns them there. Only the knob itself grows while in use.
+- **Scene FX**: ten effects, one at a time, after Isolate FX and on the same sources. The wheel sets the amount, and at its left end the sound passes unchanged. Echoes follow the Grid's tempo.
+- **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All but the Scene wheel rest at their center and snap into it. The wheel rests at its left end. A double tap returns a knob to where it rests. Only the knob itself grows while in use.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.
 - **Lost Panel**: a small warning on the computer asks whether to stop the sound. It continues until the DJ confirms.
@@ -27,7 +28,6 @@ Playable now on macOS: everything below except OVERDUB, the Station's own window
 
 - MIDI input, in the web Panel and in the Station
 - Release FX: vinyl brake, echo, back spin
-- Scene FX: the ten build-up and break-down effects
 
 ## Setup the DJ must do
 
