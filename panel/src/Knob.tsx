@@ -24,18 +24,21 @@ type Props = {
   format: (value: number) => string
   onChange: (value: number) => void
   style: CSSProperties
+  /** Rests at its left end, for a knob that says how much. */
+  fromLeft?: boolean
   /** Only the dial, for a knob whose name is printed on the unit. */
   bare?: boolean
 }
 
 /** Drag up or down from anywhere on it, relative to the current value. It snaps into its center,
- * and a double tap returns it there. */
-export function Knob({ name, value, min, max, step, format, onChange, style, bare }: Props) {
+ * and a double tap returns it to where it rests. */
+export function Knob({ name, value, min, max, step, format, onChange, style, bare, fromLeft }: Props) {
   const drag = useRef<{ y: number; from: number; value: number; turned: boolean } | null>(null)
   const lastTap = useRef(-DOUBLE_TAP)
   const [held, setHeld] = useState<number | null>(null)
   const shown = held ?? value
   const center = (min + max) / 2
+  const rest = fromLeft ? min : center
   const turn = (value: number) => (value - center) / (max - min)
 
   const change = (next: number) => {
@@ -45,7 +48,7 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
       drag.current.value = rounded
       drag.current.turned = true
       setHeld(rounded)
-      if (rounded === center) navigator.vibrate?.(10)
+      if (rounded === rest) navigator.vibrate?.(10)
     }
     onChange(rounded)
   }
@@ -54,15 +57,16 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
     event.currentTarget.setPointerCapture(event.pointerId)
     const again = event.timeStamp - lastTap.current < DOUBLE_TAP
     lastTap.current = event.timeStamp
-    drag.current = { y: event.clientY, from: again ? 0 : unsnap(turn(value)), value, turned: false }
+    drag.current = { y: event.clientY, from: fromLeft ? turn(again ? rest : value) : again ? 0 : unsnap(turn(value)), value, turned: false }
     setHeld(value)
-    if (again) change(center)
+    if (again) change(rest)
   }
   const move = (event: PointerEvent) => {
     if (!drag.current) return
     const way = (drag.current.y - event.clientY) / PIXELS_FOR_FULL_RANGE
     // A resting finger trembles, and must not undo a double tap or push a value.
-    if (way) change(center + snap(drag.current.from + way) * (max - min))
+    const to = drag.current.from + way
+    if (way) change(center + (fromLeft ? to : snap(to)) * (max - min))
   }
   const up = () => {
     if (!drag.current) return

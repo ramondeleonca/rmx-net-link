@@ -2,7 +2,7 @@
 
 A remix station in the style of the RMX-1000, played from your phone. It runs on the DJ's computer, sits between Rekordbox and the controller's sound card, and follows Ableton Link.
 
-It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or of the playing track, on the beat. The Isolate section works too: isolator, cut/add, trans/roll and gate/drive, with a knob each for low, mid and high.
+It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or of the playing track, on the beat. The Isolate section works too: isolator, cut/add, trans/roll and gate/drive, with a knob each for low, mid and high. So does the Scene section, with ten effects for build-ups and break-downs.
 
 ## Play
 
@@ -13,7 +13,9 @@ It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or
 
 Tap a sound to play it and to choose what the X-PAD rolls. "Roll" makes it roll the music instead. Hold is on at the start: a roll goes on after you lift, until you touch the same zone again or switch Hold off. On the computer, Q W E R play the sounds and 1 to 5 the X-PAD.
 
-Light one of the four Isolate buttons, then turn a knob left or right of its center. Input and X-PAD choose what the effects apply to: the track, and what the X-PAD section plays. Every knob snaps into its center, where it does nothing, and a double tap returns it there. Level's center is the normal level.
+Light one of the four Isolate buttons, then turn a knob left or right of its center. Input and X-PAD choose what the effects apply to: the track, and what the X-PAD section plays. Every knob but the wheel snaps into its center, and a double tap returns it there. Level's center is the normal level.
+
+For a Scene effect, light a button on the wheel, then turn the knob in the middle: fully left is off, fully right is the most. The two knobs below the wheel shape the effect, and their names say what they do for the one that is lit.
 
 Your own drums go in `~/Music/rmx-net-link/drums`: WAV files with kick, snare, clap or hat in their names replace the built-in ones. More samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them. Ctrl-C stops it.
 

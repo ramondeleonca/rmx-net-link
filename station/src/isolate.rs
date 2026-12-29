@@ -202,11 +202,11 @@ impl Kick {
 
 /// A second-order filter whose frequency may move while it runs.
 #[derive(Clone, Copy, Default)]
-struct Filter([[f64; 2]; 2]);
+pub struct Filter([[f64; 2]; 2]);
 
 impl Filter {
     /// Returns what is below, around and above the frequency. `damping` is 1.41 for a flat filter.
-    fn process(&mut self, sound: Frame, frequency: f64, damping: f64, rate: f64) -> (Frame, Frame, Frame) {
+    pub fn process(&mut self, sound: Frame, frequency: f64, damping: f64, rate: f64) -> (Frame, Frame, Frame) {
         self.run(sound, (PI * (frequency / rate).min(0.45)).tan(), damping)
     }
 

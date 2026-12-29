@@ -2,36 +2,18 @@
 // Everything is drawn on a sheet of 1000 by 440; the controls on top use the same units.
 
 const BANDS = [[150, 'LOW'], [310, 'MID'], [468, 'HI']] as const
-const BUILD_UP = ['BPF ECHO', 'ECHO', 'NOISE', 'SPIRAL UP', 'REVERB UP']
-const BREAK_DOWN = ['HPF ECHO', 'LPF ECHO', 'CRUSH ECHO', 'SPIRAL DOWN', 'REVERB DOWN']
-const WHEEL = { x: 745, y: 195 }
-const SLICE = 28
+/** The Scene wheel's center, and the angle of one of its buttons. */
+export const WHEEL = { x: 745, y: 195 }
+export const SLICE = 28
 
 const round = (radius: number, degrees: number) => {
   const angle = (degrees - 90) * Math.PI / 180
   return `${WHEEL.x + radius * Math.cos(angle)} ${WHEEL.y + radius * Math.sin(angle)}`
 }
 
-function Lines({ x, y, text, gap = 9 }: { x: number; y: number; text: string; gap?: number }) {
-  const lines = text.split(/ |(?<=\/)/)
-  return <text x={x} y={y - ((lines.length - 1) * gap) / 2}>{lines.map((line, i) => <tspan key={line} x={x} dy={i && gap}>{line}</tspan>)}</text>
-}
-
-function Knob({ x, y, r }: { x: number; y: number; r: number }) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <ellipse cy={r * .16} rx={r * 1.06} ry={r * 1.04} fill="#000" opacity=".55" filter="url(#soft)" />
-      <circle r={r} fill="url(#skirt)" />
-      <circle r={r * .96} fill="none" stroke="#000" strokeWidth={r * .14} strokeDasharray={`${r * .05} ${r * .05}`} opacity=".55" />
-      <circle r={r * .8} fill="url(#cap)" stroke="#000" strokeWidth=".8" />
-      <path d={`M0 ${-r * .9}V${-r * .28}`} stroke="#c9c9c9" strokeWidth={r * .075} strokeLinecap="round" />
-    </g>
-  )
-}
-
 export function Body({ bank }: { bank: number }) {
   return (
-    <svg className="body" viewBox="0 0 1000 440" role="img" aria-label="Scene FX and Release FX are not built yet">
+    <svg className="body" viewBox="0 0 1000 440" role="img" aria-label="Release FX is not built yet">
       <defs>
         <linearGradient id="shell" x2="0" y2="1"><stop stopColor="#17181a" /><stop offset=".5" stopColor="#2c2d30" /><stop offset="1" stopColor="#0c0c0d" /></linearGradient>
         <linearGradient id="tray" x2="0" y2="1"><stop stopColor="#28292c" /><stop offset=".45" stopColor="#3b3c40" /><stop offset="1" stopColor="#2e2f32" /></linearGradient>
@@ -70,13 +52,8 @@ export function Body({ bank }: { bank: number }) {
       {[0, 180].flatMap(half => [-2.5, -1.5, -.5, .5, 1.5, 2.5].map(i => half + i * SLICE)).map(angle => (
         <path key={angle} d={`M${round(92, angle)}L${round(157, angle)}`} stroke="#000" strokeWidth="2.500" />
       ))}
-      <g className="print off">
-        {BUILD_UP.map((name, i) => <g key={name} className="red" transform={`rotate(${(i - 2) * SLICE} ${WHEEL.x} ${WHEEL.y})`}><Lines x={WHEEL.x} y={WHEEL.y - 121} text={name} gap={11} /></g>)}
-        {BREAK_DOWN.map((name, i) => <g key={name} className="blue" transform={`rotate(${(2 - i) * SLICE} ${WHEEL.x} ${WHEEL.y})`}><Lines x={WHEEL.x} y={WHEEL.y + 128} text={name} gap={11} /></g>)}
-      </g>
       <circle cx={WHEEL.x} cy={WHEEL.y} r="92" fill="#0a0a0b" stroke="#2c2d2f" />
       <circle cx={WHEEL.x} cy={WHEEL.y} r="62" fill="#131a24" stroke="#26364c" strokeWidth="3" />
-      <Knob x={WHEEL.x} y={WHEEL.y} r={44} />
       <g className="print">
         <text x={WHEEL.x} y="19">SCENE FX</text>
         <text x={WHEEL.x} y={WHEEL.y - 73} fontSize="9">BUILD UP</text>
@@ -88,9 +65,7 @@ export function Body({ bank }: { bank: number }) {
         <rect x="929" y="156" width="46" height="66" rx="5" fill="#050505" stroke="#2a2a2c" /><rect x="934" y="176" width="36" height="26" rx="6" fill="url(#skirt)" stroke="#000" /><path d="M938 180H966" stroke="#fff" opacity=".25" />
         <text x="978" y="288" fontSize="10" textAnchor="end">REMIX STATION</text>
         <text x="978" y="304" fontSize="14" textAnchor="end" fontWeight="600">rmx-net-link</text>
-        <text x="610" y="350" fontSize="9">SUB 1</text><Knob x={610} y={385} r={22} />
-        <text x="915" y="350" fontSize="9">SUB 2</text><Knob x={915} y={385} r={22} />
-        <path d="M640 385H655L664 370M885 385H870L861 370" fill="none" stroke="#aaa" />
+        <path d="M644 377H656L665 362M881 377H869L860 362" fill="none" stroke="#aaa" />
 
         <path d="M90 251H458" stroke="#8b8b8d" />
         <rect x="42" y="244" width="42" height="13" rx="2" fill="#dcdcdc" /><text x="63" y="254" fill="#161617" fontWeight="700" fontSize="9.500">BANK</text>

@@ -2,7 +2,7 @@
 //! can be tested without a sound card. `Engine::process` runs on the audio thread: it must not
 //! wait, allocate or print.
 
-use crate::{isolate::{Effect, Isolate, Now}, sounds::{SOUNDS, Sound}};
+use crate::{isolate::{Effect, Isolate, Now}, scene::{self, Scene, SceneFx}, sounds::{SOUNDS, Sound}};
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}},
 };
@@ -49,6 +49,11 @@ pub struct Settings {
     pub isolate: Option<Effect>,
     /// The Isolate knobs for low, mid and high, -1 to 1.
     pub knobs: [f32; 3],
+    pub scene: Option<Scene>,
+    /// The Scene wheel, 0 to 1.
+    pub amount: f32,
+    /// The Scene section's two knobs, -1 to 1.
+    pub subs: [f32; 2],
     /// Whether effects apply to the track, and to what the X-PAD section plays.
     pub sources: [bool; 2],
 }
@@ -183,6 +188,7 @@ pub struct Engine {
     next_repeat: f64,
     roller: Roller,
     isolate: Isolate,
+    scene: SceneFx,
     /// The FX sources, without the jumps of their switches.
     sources: [f32; 2],
     loudest: f32,
@@ -196,7 +202,7 @@ impl Engine {
         Self {
             shared, sounds, settings, rate,
             voices: [None; VOICES], waiting_hits: [false; SOUNDS], hit_step: 0.0, next_repeat: 0.0,
-            roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
+            roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), scene: SceneFx::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
         }
     }
 
@@ -309,19 +315,24 @@ impl Engine {
     fn mix(&mut self, live: [f32; 2], track: Option<[f32; 2]>, added: Option<[f32; 2]>, beat: f64, beats_per_frame: f64) -> Option<[f32; 2]> {
         let replaced = self.roller.replaced as f32;
         let (rolled, sounds) = (track.unwrap_or(live), added.unwrap_or([0.0; 2]));
-        let Settings { isolate: effect, knobs, sources, quantize, .. } = self.settings;
+        let Settings { isolate: effect, knobs, sources, quantize, scene, amount, subs, .. } = self.settings;
         for (now, wanted) in self.sources.iter_mut().zip(sources) {
             *now = (*now + if wanted { 1.0 } else { -1.0 } / FADE_FRAMES as f32).clamp(0.0, 1.0);
         }
         let [input, xpad] = self.sources;
         let source = [0, 1].map(|c| live[c] * (1.0 - replaced) * input + (rolled[c] * replaced + sounds[c]) * xpad);
+        // One section after the other, as on the hardware.
         let isolated = self.isolate.process(source, Now { effect, knobs, quantize, beat, beats_per_frame });
+        let isolate = isolated.unwrap_or([0.0; 2]);
+        let source = [0, 1].map(|c| source[c] + isolate[c]);
+        let changed = self.scene.process(source, scene::Now { scene, amount, subs, beat, beats_per_frame });
+        let effects = isolated.is_some() || changed.is_some();
 
         self.loudest *= 1.0 - (5.0 / self.rate) as f32;
-        if track.is_none() && added.is_none() && isolated.is_none() && self.loudest <= CEILING { return None }
-        let change = isolated.unwrap_or([0.0; 2]);
-        let mixed = [0, 1].map(|c| live[c] + (rolled[c] - live[c]) * replaced + sounds[c] + change[c]);
-        if added.is_some() || isolated.is_some() { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
+        if track.is_none() && added.is_none() && !effects && self.loudest <= CEILING { return None }
+        let scene = changed.unwrap_or([0.0; 2]);
+        let mixed = [0, 1].map(|c| live[c] + (rolled[c] - live[c]) * replaced + sounds[c] + isolate[c] + scene[c]);
+        if added.is_some() || effects { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
         let gain = (CEILING / self.loudest.max(CEILING)).min(1.0);
         Some(mixed.map(|v| v * gain))
     }
@@ -348,7 +359,7 @@ mod tests {
     const BEAT: usize = 24_000;
 
     fn settings() -> Settings {
-        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, isolate: None, knobs: [0.0; 3], sources: [true; 2] }
+        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, isolate: None, knobs: [0.0; 3], scene: None, amount: 0.0, subs: [0.0; 2], sources: [true; 2] }
     }
 
     /// Sound 0 is one loud frame; the rest are silent.
@@ -517,6 +528,25 @@ mod tests {
         set(&engine, |s| s.isolate = None);
         let out = run(&mut engine, 38_400, 2560, bass);
         assert!(out[1280..].iter().enumerate().all(|(i, v)| *v == bass(39_680 + i)));
+    }
+
+    #[test]
+    fn scene_follows_isolate_and_both_let_go() {
+        // Isolate takes the bass out before Scene can repeat it.
+        let bass = |i: usize| (i as f32 / 750.0 * std::f32::consts::TAU).sin() * 0.3;
+        let mut engine = engine();
+        set(&engine, |s| (s.isolate, s.knobs) = (Some(Effect::Isolator), [-1.0, 0.0, 0.0]));
+        run(&mut engine, 0, 2 * BEAT, bass);
+        set(&engine, |s| (s.scene, s.amount) = (Some(Scene::Echo), 1.0));
+        let out = run(&mut engine, 2 * BEAT, 2 * BEAT, bass);
+        assert!(out[BEAT..].iter().all(|v| v.abs() < 0.01));
+        set(&engine, |s| s.isolate = None);
+        let out = run(&mut engine, 4 * BEAT, 2 * BEAT, bass);
+        assert!(out[BEAT..].iter().any(|v| v.abs() > 0.2) && out.iter().all(|v| v.abs() <= 1.0));
+        set(&engine, |s| s.amount = 0.0);
+        run(&mut engine, 6 * BEAT, 2 * BEAT, bass);
+        let out = run(&mut engine, 8 * BEAT, 2560, bass);
+        assert!(out.iter().enumerate().all(|(i, v)| *v == bass(8 * BEAT + i)));
     }
 
     #[test]

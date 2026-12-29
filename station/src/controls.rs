@@ -3,6 +3,7 @@
 use crate::{
     engine::{Roll, Rolled, Settings, ZONES},
     isolate::EFFECTS,
+    scene::SCENES,
     sounds::{BANKS, BUTTONS},
 };
 use serde::Serialize;
@@ -47,6 +48,13 @@ pub struct Controls {
     pub low: f64,
     pub mid: f64,
     pub high: f64,
+    /// The Scene effect that is on, in the order of `SCENES`.
+    pub scene: Option<usize>,
+    /// The Scene wheel, 0 to 1.
+    pub amount: f64,
+    /// The Scene section's two knobs, -1 to 1.
+    pub sub1: f64,
+    pub sub2: f64,
     /// Whether effects apply to the track.
     pub fx_input: bool,
     /// Whether effects apply to what the X-PAD section plays.
@@ -63,7 +71,7 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
+            level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, scene: None, amount: 0.0, sub1: 0.0, sub2: 0.0, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
             zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, taps: vec![],
         }
     }
@@ -112,6 +120,10 @@ impl Controls {
             "mid" => self.mid = number(-1.0, 1.0)?,
             "high" => self.high = number(-1.0, 1.0)?,
             "isolate" => self.isolate = optional_index(value, EFFECTS.len())?,
+            "scene" => self.scene = optional_index(value, SCENES.len())?,
+            "amount" => self.amount = number(0.0, 1.0)?,
+            "sub1" => self.sub1 = number(-1.0, 1.0)?,
+            "sub2" => self.sub2 = number(-1.0, 1.0)?,
             "fx_input" => self.fx_input = switch()?,
             "fx_xpad" => self.fx_xpad = switch()?,
             "nudge" => self.nudge = number(-100.0, 100.0)?,
@@ -157,6 +169,9 @@ impl Controls {
             level: (self.level * FULL_LEVEL) as f32,
             isolate: self.isolate.map(|effect| EFFECTS[effect]),
             knobs: [self.low, self.mid, self.high].map(|knob| knob as f32),
+            scene: self.scene.map(|scene| SCENES[scene]),
+            amount: self.amount as f32,
+            subs: [self.sub1, self.sub2].map(|knob| knob as f32),
             sources: [self.fx_input, self.fx_xpad],
             pitch: self.pitch,
             quantize: self.quantize,

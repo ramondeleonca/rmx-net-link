@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ComponentProps, type PointerEvent } from 'react'
-import { Body } from './Body'
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent } from 'react'
+import { Body, SLICE, WHEEL } from './Body'
 import { Knob } from './Knob'
 import { gridBeat, meters, send, set, useStation, type Controls, type Station } from './station'
 
@@ -13,6 +13,46 @@ const EFFECTS = [['Isolator', 182], ['Cut /Add', 231], ['Trans /Roll', 343], ['G
 const BANDS = [['low', 'Low', 150], ['mid', 'Mid', 310], ['high', 'High', 468]] as const
 /** Trans and Roll lengths, as in station/src/isolate.rs. */
 const CYCLES = ['1/1', '1/2', '1/4', '1/8']
+
+/** The Scene effects in the Station's order: build-ups, then break-downs. Then what their two knobs do. */
+const SCENES = [
+  ['BPF echo', 'Echo', 'Pulse'], ['Echo', 'Echo', 'Filter'], ['Noise', 'Volume', 'Pulse'], ['Spiral up', 'Echo', 'Pitch up'], ['Reverb up', 'Length', 'Low cut'],
+  ['HPF echo', 'Echo', 'Pulse'], ['LPF echo', 'Echo', 'Pulse'], ['Crush echo', 'Echo', 'Pulse'], ['Spiral down', 'Echo', 'Pitch down'], ['Reverb down', 'Length', 'High cut'],
+] as const
+const ECHOES = ['1/8', '1/4', '1/2', '3/4', '1/1']
+
+const hertz = (from: number, to: number, value: number) => {
+  const frequency = from * (to / from) ** ((value + 1) / 2)
+  return frequency < 1000 ? `${Math.round(frequency)} Hz` : `${(frequency / 1000).toFixed(1)} kHz`
+}
+
+/** What a Scene knob does at this value, as in station/src/scene.rs. */
+function describeSub(job: string | undefined, value: number) {
+  const percent = `${Math.round(Math.abs(value) * 100)}%`
+  const semitones = Math.round(7 + value * (value < 0 ? 6 : 5))
+  switch (job) {
+    case 'Echo': return ECHOES[Math.min(4, Math.floor(((value + 1) / 2) * 5))]
+    case 'Pulse': return value ? `${value < 0 ? 'Slow' : 'Fast'} ${percent}` : 'Off'
+    case 'Filter': return value ? `${value < 0 ? 'LPF' : 'HPF'} ${percent}` : 'Off'
+    case 'Volume': return `${Math.round((value + 1) * 100)}%`
+    case 'Pitch up': return `+${semitones}`
+    case 'Pitch down': return `−${semitones}`
+    case 'Length': return `${(12 ** ((value + 1) / 2)).toFixed(1)} s`
+    case 'Low cut': return hertz(20, 5000, value)
+    case 'High cut': return hertz(20_000, 200, value)
+    default: return `${value < 0 ? '−' : value > 0 ? '+' : ''}${percent}`
+  }
+}
+
+/** A button's piece of the wheel, cut out of a square around the whole wheel. */
+const piece = (angle: number) => {
+  const corner = (radius: number, degrees: number) => {
+    const turned = ((degrees - 90) * Math.PI) / 180
+    return `${50 + radius * Math.cos(turned)}% ${50 + radius * Math.sin(turned)}%`
+  }
+  const steps = [-13, -6.5, 0, 6.5, 13].map(step => angle + step)
+  return `polygon(${[...steps.map(step => corner(50, step)), ...steps.reverse().map(step => corner(30, step))].join()})`
+}
 
 /** What an Isolate knob does at this value. */
 function describe(effect: number | null, value: number) {
@@ -101,6 +141,13 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
             format={value => describe(controls.isolate, value)} onChange={value => set({ [band]: value })} />
         ))}
 
+        <Wheel controls={controls} />
+        {(['sub1', 'sub2'] as const).map((sub, i) => {
+          const job = SCENES[controls.scene ?? -1]?.[i + 1]
+          return <Knob key={sub} name={job ?? `Sub ${i + 1}`} value={controls[sub]} min={-1} max={1} step={0.01} style={at(i ? 879 : 574, 327, 72, 100)}
+            format={value => describeSub(job, value)} onChange={value => set({ [sub]: value })} />
+        })}
+
         <Press className="key" style={at(40, 262, 46, 42)} aria-label="Choose a bank" aria-pressed={choosingBank} act={() => setChoosingBank(!choosingBank)}>{null}</Press>
         {choosingBank
           ? ['Drums', 'Bank 1', 'Bank 2', 'Bank 3', 'Bank 4'].map((name, bank) => (
@@ -132,6 +179,30 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
       <p className="sideways">Turn your phone sideways to play.</p>
       {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
     </main>
+  )
+}
+
+function Wheel({ controls }: { controls: Controls }) {
+  const { scene, amount } = controls
+  const color = scene === null ? '' : scene < 5 ? ' red' : ' blue'
+  return (
+    <>
+      {SCENES.map(([name], i) => {
+        const up = i < 5
+        const turn = up ? (i - 2) * SLICE : (7 - i) * SLICE
+        return (
+          <Press key={name} className={up ? 'scene red' : 'scene blue'} aria-pressed={scene === i} act={() => set({ scene: scene === i ? null : i })}
+            style={{ ...at(WHEEL.x - 156, WHEEL.y - 156, 312, 312), clipPath: piece(up ? turn : turn + 180) }}>
+            <span style={{ transform: `translate(-50%, -50%) rotate(${turn}deg) translateY(calc(${up ? -125 : 125} * var(--u)))` }}>
+              {name.split(' ').map(word => <b key={word}>{word}</b>)}
+            </span>
+          </Press>
+        )
+      })}
+      <div className={`glow${color}`} style={{ ...at(WHEEL.x - 62, WHEEL.y - 62, 124, 124), '--amount': amount } as CSSProperties} aria-hidden="true" />
+      <Knob bare fromLeft name="Scene amount" value={amount} min={0} max={1} step={0.01} style={at(WHEEL.x - 44, WHEEL.y - 44, 88, 88)}
+        format={value => (value ? `${Math.round(value * 100)}%` : 'Off')} onChange={amount => set({ amount })} />
+    </>
   )
 }
 
