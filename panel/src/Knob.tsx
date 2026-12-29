@@ -2,6 +2,18 @@ import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 
 const PIXELS_FOR_FULL_RANGE = 220
 const SWEEP = 270
+const DOUBLE_TAP = 350
+/** Half the way the finger moves while the knob stays in its center, as a part of the full range. */
+const DETENT = 0.05
+/** Closer to the center than this, the knob jumps into it. */
+const PULL = 0.025
+
+/** The finger's way from the center to the knob's, both from -0.5 to 0.5. No value gets lost. */
+function snap(way: number) {
+  const turned = Math.sign(way) * Math.max(0, Math.abs(way) - DETENT) * (0.5 / (0.5 - DETENT))
+  return Math.abs(turned) < PULL ? 0 : Math.max(-0.5, Math.min(0.5, turned))
+}
+const unsnap = (turned: number) => turned && turned * ((0.5 - DETENT) / 0.5) + Math.sign(turned) * DETENT
 
 type Props = {
   name: string
@@ -9,50 +21,60 @@ type Props = {
   min: number
   max: number
   step: number
-  rest: number
   format: (value: number) => string
   onChange: (value: number) => void
   style: CSSProperties
+  /** Only the dial, for a knob whose name is printed on the unit. */
+  bare?: boolean
 }
 
-/** Drag up or down from anywhere on it, relative to the current value. Double tap returns it to rest. */
-export function Knob({ name, value, min, max, step, rest, format, onChange, style }: Props) {
-  const drag = useRef<{ y: number; from: number; value: number } | null>(null)
-  const lastTap = useRef(0)
+/** Drag up or down from anywhere on it, relative to the current value. It snaps into its center,
+ * and a double tap returns it there. */
+export function Knob({ name, value, min, max, step, format, onChange, style, bare }: Props) {
+  const drag = useRef<{ y: number; from: number; value: number; turned: boolean } | null>(null)
+  const lastTap = useRef(-DOUBLE_TAP)
   const [held, setHeld] = useState<number | null>(null)
   const shown = held ?? value
+  const center = (min + max) / 2
+  const turn = (value: number) => (value - center) / (max - min)
 
   const change = (next: number) => {
-    const snapped = Math.min(max, Math.max(min, Math.round(next / step) * step))
+    const rounded = Math.min(max, Math.max(min, center + Math.round((next - center) / step) * step))
     if (drag.current) {
-      if (snapped === drag.current.value) return
-      drag.current.value = snapped
-      setHeld(snapped)
+      if (rounded === drag.current.value) return
+      drag.current.value = rounded
+      drag.current.turned = true
+      setHeld(rounded)
+      if (rounded === center) navigator.vibrate?.(10)
     }
-    onChange(snapped)
+    onChange(rounded)
   }
   const down = (event: PointerEvent) => {
     if (drag.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    const again = event.timeStamp - lastTap.current < 300
+    const again = event.timeStamp - lastTap.current < DOUBLE_TAP
     lastTap.current = event.timeStamp
-    drag.current = { y: event.clientY, from: again ? rest : value, value }
+    drag.current = { y: event.clientY, from: again ? 0 : unsnap(turn(value)), value, turned: false }
     setHeld(value)
-    if (again) change(rest)
+    if (again) change(center)
   }
   const move = (event: PointerEvent) => {
     if (!drag.current) return
-    change(drag.current.from + ((drag.current.y - event.clientY) / PIXELS_FOR_FULL_RANGE) * (max - min))
+    const way = (drag.current.y - event.clientY) / PIXELS_FOR_FULL_RANGE
+    // A resting finger trembles, and must not undo a double tap or push a value.
+    if (way) change(center + snap(drag.current.from + way) * (max - min))
   }
   const up = () => {
     if (!drag.current) return
+    // Two turns in a row are not a double tap.
+    if (drag.current.turned) lastTap.current = -DOUBLE_TAP
     drag.current = null
     setHeld(null)
   }
 
   return (
     <div
-      className={held === null ? 'knob' : 'knob held'}
+      className={`knob${bare ? ' bare' : ''}${held === null ? '' : ' held'}`}
       style={style}
       role="slider"
       tabIndex={0}
@@ -72,9 +94,9 @@ export function Knob({ name, value, min, max, step, rest, format, onChange, styl
         change(value + steps * step)
       }}
     >
-      <span className="label">{name}</span>
-      <span className="dial"><i style={{ rotate: `${((shown - min) / (max - min) - 0.5) * SWEEP}deg` }} /></span>
-      <span className="value">{format(shown)}</span>
+      {!bare && <span className="label">{name}</span>}
+      <span className="dial"><i style={{ rotate: `${turn(shown) * SWEEP}deg` }} /></span>
+      {(!bare || held !== null) && <span className="value">{format(shown)}</span>}
     </div>
   )
 }

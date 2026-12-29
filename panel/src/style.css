@@ -23,7 +23,6 @@ button:disabled { cursor: default }
 .body { inset: 0; width: 100%; height: 100% }
 .print { fill: #e2e2e2; font-size: 11px; text-anchor: middle; white-space: pre }
 .off text { font-size: 9.5px; font-weight: 600 }
-.off.amber text { fill: #a87a2c; font-size: 7.5px } .off.amber rect { fill: #17130c; stroke: #7d5a20; stroke-width: 1.4 }
 .off .red text { fill: #a13a34 } .off .blue text { fill: #3f6ea8 }
 .bankmark rect { fill: #1a1b1c; stroke: #8b8b8d } .bankmark.on rect { fill: #8fe04a; stroke: #d6ffb0 }
 .print .bankmark.on text { fill: #0d1c04; font-weight: 700 }
@@ -31,6 +30,9 @@ button:disabled { cursor: default }
 /* Buttons with a light inside: the frame glows faintly, and the whole face when on. */
 .led { --c: 120 220 60; color: rgb(var(--c)); background: linear-gradient(#1a1c19, #0a0b0a); border: calc(2 * var(--u)) solid rgb(var(--c) / .62); border-radius: calc(4 * var(--u)); font-weight: 600; box-shadow: 0 0 0 calc(1.5 * var(--u)) #08080a, inset 0 0 calc(7 * var(--u)) rgb(var(--c) / .28), 0 calc(3 * var(--u)) calc(4 * var(--u)) #0008 }
 .led.red { --c: 255 62 48 }
+.unit > .amber { --c: 255 176 40; font-size: calc(8.6 * var(--u)) }
+.led.amber[aria-pressed=true], .led.amber:active { color: #2a1800 }
+.unit > .amber::after { inset: calc(-7 * var(--u)) calc(-1.5 * var(--u)) }
 .led[aria-pressed=true], .led:not(:disabled):active { color: #0d1405; background: radial-gradient(ellipse at 50% 45%, #fff9, transparent 75%), rgb(var(--c)); border-color: rgb(var(--c)); box-shadow: 0 0 0 calc(1.5 * var(--u)) #08080a, 0 0 calc(14 * var(--u)) rgb(var(--c) / .6) }
 .led.red[aria-pressed=true], .led.red:active { color: #2a0300 }
 .led:disabled { color: #85888a; border-color: #45484a; box-shadow: 0 0 0 calc(1.5 * var(--u)) #08080a }
@@ -82,10 +84,14 @@ button:disabled { cursor: default }
 .dial i { position: absolute; inset: 0; z-index: 2; border-radius: 50% }
 .dial i::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(#000a 0 5deg, transparent 5deg 10deg); mask: radial-gradient(closest-side, transparent 79%, #000 80%) }
 .dial i::after { content: ''; position: absolute; left: 50%; top: 3%; width: 7%; height: 38%; translate: -50%; border-radius: 99px; background: #fff }
+.knob.bare { grid-template-rows: 1fr; border-radius: 50% }
+.knob.bare .dial { width: 100%; height: 100% }
 .knob.held { z-index: 5 }
+.knob.bare.held .dial { scale: 1.35 }
+.knob.bare.held .value { bottom: calc(100% + 16 * var(--u)) }
 .knob.held .label { visibility: hidden }
 .knob.held .dial { scale: 1.6 }
-.knob.held .value { position: absolute; bottom: calc(100% - 4 * var(--u)); font-size: calc(22 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u)); border-radius: calc(5 * var(--u)); background: #000d; color: #fff }
+.knob.held .value { position: absolute; bottom: calc(100% - 4 * var(--u)); font-size: calc(22 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u)); border-radius: calc(5 * var(--u)); background: #000d; color: #fff; white-space: nowrap }
 
 /* The X-PAD: a black glass strip over a grid of lights. */
 .strip { display: grid; grid-template-columns: repeat(5, 1fr); overflow: hidden; touch-action: none; cursor: pointer; border-radius: calc(12 * var(--u)); border: calc(7 * var(--u)) solid #0a0a0b; background: #050608; box-shadow: 0 0 0 calc(1 * var(--u)) #55575b, inset 0 0 calc(10 * var(--u)) #000 }

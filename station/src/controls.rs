@@ -2,6 +2,7 @@
 
 use crate::{
     engine::{Roll, Rolled, Settings, ZONES},
+    isolate::EFFECTS,
     sounds::{BANKS, BUTTONS},
 };
 use serde::Serialize;
@@ -9,6 +10,8 @@ use serde_json::Value;
 
 /// Taps further apart than this start a new count.
 const TAP_PAUSE: i64 = 2_000_000;
+/// How much the Level knob amplifies at its end.
+const FULL_LEVEL: f64 = 1.6;
 const TAPS_NEEDED: usize = 4;
 const TAPS_KEPT: usize = 9;
 
@@ -22,7 +25,7 @@ pub struct Tapped {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Controls {
-    /// 0 to 1.
+    /// 0 to 1. The center is the normal level.
     pub level: f64,
     /// Semitones, -12 to 12.
     pub pitch: f64,
@@ -38,6 +41,16 @@ pub struct Controls {
     /// Milliseconds, -100 to 100. Later is positive.
     pub nudge: f64,
     pub tapped: Option<Tapped>,
+    /// The Isolate effect that is on: isolator, cut/add, trans/roll or gate/drive.
+    pub isolate: Option<usize>,
+    /// The Isolate knobs, -1 to 1.
+    pub low: f64,
+    pub mid: f64,
+    pub high: f64,
+    /// Whether effects apply to the track.
+    pub fx_input: bool,
+    /// Whether effects apply to what the X-PAD section plays.
+    pub fx_xpad: bool,
     /// A Panel disappeared while its finger was on the X-PAD, and the Roll goes on.
     pub lost: bool,
     /// The Panel whose finger is on the X-PAD.
@@ -50,7 +63,7 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            level: 0.8, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
+            level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
             zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, taps: vec![],
         }
     }
@@ -95,6 +108,12 @@ impl Controls {
         match name {
             "level" => self.level = number(0.0, 1.0)?,
             "pitch" => self.pitch = number(-12.0, 12.0)?,
+            "low" => self.low = number(-1.0, 1.0)?,
+            "mid" => self.mid = number(-1.0, 1.0)?,
+            "high" => self.high = number(-1.0, 1.0)?,
+            "isolate" => self.isolate = optional_index(value, EFFECTS.len())?,
+            "fx_input" => self.fx_input = switch()?,
+            "fx_xpad" => self.fx_xpad = switch()?,
             "nudge" => self.nudge = number(-100.0, 100.0)?,
             "quantize" => self.quantize = switch()?,
             "quantize_hits" => self.quantize_hits = switch()?,
@@ -135,7 +154,10 @@ impl Controls {
 
     pub fn settings(&self) -> Settings {
         Settings {
-            level: self.level as f32,
+            level: (self.level * FULL_LEVEL) as f32,
+            isolate: self.isolate.map(|effect| EFFECTS[effect]),
+            knobs: [self.low, self.mid, self.high].map(|knob| knob as f32),
+            sources: [self.fx_input, self.fx_xpad],
             pitch: self.pitch,
             quantize: self.quantize,
             quantize_hits: self.quantize_hits,

@@ -1,8 +1,7 @@
 // The parts of the unit that nobody can touch yet: its body, and the sections still to come, with their lights off.
 // Everything is drawn on a sheet of 1000 by 440; the controls on top use the same units.
 
-const KNOBS = [[150, 'LOW'], [310, 'MID'], [468, 'HI']] as const
-const MODES = [[186, 'ISOLATOR'], [232, 'CUT/ADD'], [346, 'TRANS/ROLL'], [392, 'GATE/DRIVE']] as const
+const BANDS = [[150, 'LOW'], [310, 'MID'], [468, 'HI']] as const
 const BUILD_UP = ['BPF ECHO', 'ECHO', 'NOISE', 'SPIRAL UP', 'REVERB UP']
 const BREAK_DOWN = ['HPF ECHO', 'LPF ECHO', 'CRUSH ECHO', 'SPIRAL DOWN', 'REVERB DOWN']
 const WHEEL = { x: 745, y: 195 }
@@ -18,10 +17,9 @@ function Lines({ x, y, text, gap = 9 }: { x: number; y: number; text: string; ga
   return <text x={x} y={y - ((lines.length - 1) * gap) / 2}>{lines.map((line, i) => <tspan key={line} x={x} dy={i && gap}>{line}</tspan>)}</text>
 }
 
-function Knob({ x, y, r, arc = 'none' }: { x: number; y: number; r: number; arc?: string }) {
+function Knob({ x, y, r }: { x: number; y: number; r: number }) {
   return (
     <g transform={`translate(${x} ${y})`}>
-      <path d="M-32.5 32.5A46 46 0 1 1 32.5 32.5" transform={`scale(${r / 40})`} fill="none" stroke={arc} strokeWidth="1.6" />
       <ellipse cy={r * .16} rx={r * 1.06} ry={r * 1.04} fill="#000" opacity=".55" filter="url(#soft)" />
       <circle r={r} fill="url(#skirt)" />
       <circle r={r * .96} fill="none" stroke="#000" strokeWidth={r * .14} strokeDasharray={`${r * .05} ${r * .05}`} opacity=".55" />
@@ -33,7 +31,7 @@ function Knob({ x, y, r, arc = 'none' }: { x: number; y: number; r: number; arc?
 
 export function Body({ bank }: { bank: number }) {
   return (
-    <svg className="body" viewBox="0 0 1000 440" role="img" aria-label="Scene FX, Isolate FX and Release FX are not built yet">
+    <svg className="body" viewBox="0 0 1000 440" role="img" aria-label="Scene FX and Release FX are not built yet">
       <defs>
         <linearGradient id="shell" x2="0" y2="1"><stop stopColor="#17181a" /><stop offset=".5" stopColor="#2c2d30" /><stop offset="1" stopColor="#0c0c0d" /></linearGradient>
         <linearGradient id="tray" x2="0" y2="1"><stop stopColor="#28292c" /><stop offset=".45" stopColor="#3b3c40" /><stop offset="1" stopColor="#2e2f32" /></linearGradient>
@@ -62,14 +60,9 @@ export function Body({ bank }: { bank: number }) {
 
       <g className="print">
         <text x="46" y="182.500" fontSize="9">FX SOURCE</text>
-        <text x="310" y="134" fill="#161617">ISOLATE FX</text>
-        {KNOBS.map(([x, name]) => <g key={name}><Knob x={x} y={184} r={37} arc="#f4f4f4" /><text x={x + (name === 'HI' ? 60 : 64)} y="183" fontSize="13" fill="#161617">{name}</text></g>)}
+        <text x="310" y="134" fontSize="10" fill="#161617">ISOLATE FX</text>
+        {BANDS.map(([x, name]) => <g key={name}><path d="M-30 30A42.500 42.500 0 1 1 30 30" transform={`translate(${x} 184)`} fill="none" stroke="#f4f4f4" strokeWidth="1.500" /><text x={x + (name === 'HI' ? 60 : 64)} y="183" fontSize="13" fill="#161617">{name}</text></g>)}
       </g>
-      <g className="print off amber">
-        {[[20, 127, 'INPUT'], [20, 208, 'X-PAD']].map(([x, y, name]) => <g key={name}><rect x={x} y={y} width="50" height="23" rx="3" /><text x={+x + 25} y={+y + 15}>{name}</text></g>)}
-        {MODES.map(([x, name]) => <g key={name}><rect x={x} y="127" width="42" height="23" rx="3" /><Lines x={x + 21} y={141.5} text={name} gap={8} /></g>)}
-      </g>
-
       <circle cx={WHEEL.x} cy={WHEEL.y + 6} r="170" fill="#000" opacity=".7" filter="url(#soft)" />
       <circle cx={WHEEL.x} cy={WHEEL.y} r="168" fill="url(#chrome)" />
       <circle cx={WHEEL.x} cy={WHEEL.y} r="160" fill="#050505" />

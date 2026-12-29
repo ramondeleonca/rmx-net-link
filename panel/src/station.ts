@@ -12,6 +12,12 @@ export type Controls = {
   zone: number | null
   nudge: number
   tapped: { tempo: number; time: number } | null
+  isolate: number | null
+  low: number
+  mid: number
+  high: number
+  fx_input: boolean
+  fx_xpad: boolean
   lost: boolean
   names: string[]
 }

@@ -7,6 +7,8 @@ mod controls;
 mod engine;
 #[cfg(target_os = "macos")]
 mod insert;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod isolate;
 mod pairing;
 mod sounds;
 
@@ -386,7 +388,7 @@ mod tests {
         assert_eq!(next(&mut phone).await["wrong"], true);
         say(&mut phone, json!({"type": "pair", "pin": pin})).await;
         assert_eq!(next(&mut phone).await["type"], "paired");
-        assert_eq!(next_of(&mut phone, "controls").await["level"], 0.8);
+        assert_eq!(next_of(&mut phone, "controls").await["level"], 0.5);
     }
 
     #[tokio::test]
