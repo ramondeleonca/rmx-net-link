@@ -10,11 +10,14 @@ use crate::{
 use serde::Serialize;
 use serde_json::Value;
 
-/// Taps further apart than this start a new count.
-const TAP_PAUSE: i64 = 2_000_000;
+/// Taps further apart than this start a new count. A beat at 60 BPM, the slowest that can be tapped.
+const TAP_PAUSE: i64 = 1_000_000;
 /// How much the Level knob amplifies at its end.
 const FULL_LEVEL: f64 = 1.6;
 const TAPS_NEEDED: usize = 4;
+pub const BEATS_PER_BAR: f64 = 4.0;
+/// About 60 ms at 125 BPM.
+const CLOSE_TO_A_BEAT: f64 = 0.125;
 const TAPS_KEPT: usize = 9;
 
 /// A tapped Grid that replaces Link's.
@@ -43,6 +46,8 @@ pub struct Controls {
     /// Milliseconds, -100 to 100. Later is positive.
     pub nudge: f64,
     pub tapped: Option<Tapped>,
+    /// How many beats, at most half a bar, the DJ has moved the Grid away from Link's.
+    pub aligned: Option<f64>,
     /// The Isolate effect that is on: isolator, cut/add, trans/roll or gate/drive.
     pub isolate: Option<usize>,
     /// The Isolate knobs, -1 to 1.
@@ -84,7 +89,7 @@ impl Default for Controls {
     fn default() -> Self {
         Self {
             level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, scene: None, amount: 0.0, sub1: 0.0, sub2: 0.0, release_fx: 0, release: 0.0, overdub: false, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
-            zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, pulled: None, looped: [Looped::No; SOUNDS], taps: vec![],
+            zone: None, nudge: 0.0, tapped: None, aligned: None, lost: false, touched: None, pulled: None, looped: [Looped::No; SOUNDS], taps: vec![],
         }
     }
 }
@@ -171,7 +176,7 @@ impl Controls {
             }
             "bank" => self.bank = index(value, BANKS + 1)?,
             "rolled" => self.rolled = optional_index(value, BUTTONS)?,
-            "tapped" if value.is_null() => (self.tapped, self.taps) = (None, vec![]),
+            "tapped" if value.is_null() => (self.tapped, self.aligned, self.taps) = (None, None, vec![]),
             _ => return Err(format!("cannot set {name}")),
         }
         Ok(())
@@ -224,7 +229,23 @@ impl Controls {
         let (first, count) = (self.taps[0], self.taps.len());
         if count >= TAPS_NEEDED && now > first {
             let tempo = (count - 1) as f64 * 60e6 / (now - first) as f64;
-            self.tapped = Some(Tapped { tempo: tempo.clamp(40.0, 300.0), time: now });
+            (self.tapped, self.aligned) = (Some(Tapped { tempo: tempo.clamp(60.0, 300.0), time: now }), None);
+        }
+    }
+
+    /// Makes this moment the first beat of a bar and leaves the tempo alone. `link_beat` is Link's.
+    pub fn start_bar(&mut self, now: i64, link_beat: f64, link_tempo: f64) {
+        let (tempo, beat) = match self.tapped {
+            Some(Tapped { tempo, time }) => (tempo, (now - time) as f64 * tempo / 60e6),
+            None => (link_tempo, link_beat + self.aligned.unwrap_or(0.0)),
+        };
+        let within_bar = |beats: f64| beats - (beats / BEATS_PER_BAR + 0.5).floor() * BEATS_PER_BAR;
+        let off = within_bar(beat - self.nudge * 1000.0 * tempo / 60e6);
+        // A finger is less exact than the Grid. Close to a beat, only the count changes.
+        let off = if (off - off.round()).abs() < CLOSE_TO_A_BEAT { off.round() } else { off };
+        match &mut self.tapped {
+            Some(tapped) => tapped.time += (off * 60e6 / tempo) as i64,
+            None => self.aligned = Some(within_bar(self.aligned.unwrap_or(0.0) - off)),
         }
     }
 
@@ -259,6 +280,7 @@ impl Controls {
             quantize_hits: self.quantize_hits,
             nudge: self.nudge * 1000.0,
             tapped: self.tapped.map(|t| (t.tempo, t.time)),
+            aligned: self.aligned.unwrap_or(0.0),
             roll: self.zone.map(|zone| Roll {
                 beats: ZONES[zone],
                 of: self.rolled.map_or(Rolled::Track, |button| Rolled::Sound(self.sound(button))),
@@ -368,7 +390,32 @@ mod tests {
         let mut tap = |time| { controls.follow(&json!({"type": "tap"}), 1, time).unwrap(); controls.tapped };
         assert_eq!([tap(0), tap(500_000), tap(1_000_000)], [None; 3]);
         assert_eq!(tap(1_500_000), Some(Tapped { tempo: 120.0, time: 1_500_000 }));
-        assert_eq!(tap(9_000_000).unwrap().time, 1_500_000);
+        // Too late to belong to the others, so it only starts a new count.
+        assert_eq!(tap(2_600_000).unwrap().time, 1_500_000);
+        assert_eq!([tap(3_000_000), tap(3_400_000)].map(|t| t.unwrap().tempo), [120.0; 2]);
+        assert_eq!(tap(3_800_000), Some(Tapped { tempo: 150.0, time: 3_800_000 }));
+    }
+
+    #[test]
+    fn the_first_beat_of_the_bar_moves_and_the_tempo_stays() {
+        let mut controls = Controls::default();
+        // 40 ms after Link's third beat of a bar: only the count changes.
+        controls.start_bar(0, 10.08, 120.0);
+        assert_eq!(controls.aligned, Some(-2.0));
+        // Pressing it again on the same beat of the next bar changes nothing.
+        controls.start_bar(0, 14.0, 120.0);
+        assert_eq!(controls.aligned, Some(-2.0));
+        // Between two beats, the beat moves too. The Nudge, 0.08 beats here, still counts.
+        controls.nudge = 40.0;
+        controls.start_bar(0, 14.38, 120.0);
+        assert!((controls.aligned.unwrap() - 1.7).abs() < 1e-9, "{:?}", controls.aligned);
+        controls.follow(&json!({"type": "set", "tapped": null, "nudge": 0}), 1, 0).unwrap();
+        assert_eq!(controls.aligned, None);
+        // A tapped tempo stays as well.
+        for time in [0, 500_000, 1_000_000, 1_500_000] { controls.follow(&json!({"type": "tap"}), 1, time).unwrap(); }
+        controls.start_bar(2_520_000, 0.0, 130.0);
+        // One bar before the beat at 2.5 s, which is the same Grid.
+        assert_eq!((controls.tapped, controls.aligned), (Some(Tapped { tempo: 120.0, time: 500_000 }), None));
     }
 
     #[test]

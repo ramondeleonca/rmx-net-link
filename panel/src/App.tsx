@@ -149,10 +149,11 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         </Press>
         <Tempo tempo={controls.tapped?.tempo ?? link?.tempo} />
         <Beats />
+        <Press className="key" style={at(426, 78, 104, 32)} aria-label="Set the first beat of the bar" aria-pressed={controls.aligned !== null} act={() => send({ type: 'bar' })}>Set beat 1</Press>
         <Press className="led red" style={at(538, 24, 62, 30)} aria-pressed={!controls.tapped} act={() => set({ tapped: null })}>
           Link{link && link.peers > 0 ? ` ${link.peers}` : ''}
         </Press>
-        <Press className="key round" style={at(546, 64, 44, 44)} act={() => send({ type: 'tap' })}>Tap</Press>
+        <Press className="key round" style={at(546, 64, 44, 44)} aria-pressed={!!controls.tapped} act={() => send({ type: 'tap' })}>Tap</Press>
         <button className="slide" role="switch" aria-checked={controls.quantize_hits} aria-label="Hits wait for the grid" style={at(910, 22, 76, 64)}
           onClick={() => set({ quantize_hits: !controls.quantize_hits })}>
           <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
@@ -338,7 +339,7 @@ function Beats() {
     const now = beat === null ? -1 : ((Math.floor(beat) % 4) + 4) % 4
     light(row, i => i === now)
   })
-  return <div className="beats" style={at(426, 76, 84, 12)} ref={lights} aria-hidden="true"><i /><i /><i /><i /></div>
+  return <div className="beats" style={at(426, 62, 104, 10)} ref={lights} aria-hidden="true"><i /><i /><i /><i /></div>
 }
 
 function Meters() {
@@ -365,7 +366,7 @@ const BARS = ['M3 1H13L11 4H5Z', 'M14 2V13L12.500 14.500L11 12V5Z', 'M14 16V27L1
 function Tempo({ tempo }: { tempo?: number }) {
   const digits = tempo?.toFixed(1).replace('.', '').padStart(4) ?? '    '
   return (
-    <div className="tempo" style={at(426, 26, 104, 36)} role="img" aria-label={`Tempo ${tempo?.toFixed(1) ?? 'unknown'}`}>
+    <div className="tempo" style={at(426, 20, 104, 36)} role="img" aria-label={`Tempo ${tempo?.toFixed(1) ?? 'unknown'}`}>
       <svg viewBox="0 0 74 29">
         {[...digits].map((digit, d) => (
           <g key={d} transform={`translate(${d * 18 + (d === 3 ? 3 : 1.500)} 0) skewX(-5)`}>

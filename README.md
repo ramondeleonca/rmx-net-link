@@ -9,7 +9,7 @@ It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or
 1. In Rekordbox, choose the DDJ-FLX4 as the audio device and turn Link on. Do this first: a Station that is alone starts a Link session at 120 BPM, and Rekordbox would join that.
 2. Run `station/run.sh`. The first run makes a signing certificate for this Mac only, so macOS asks for permission once and remembers it across rebuilds. If you refuse, Rekordbox may go silent while the Station runs.
 3. Open http://127.0.0.1:4730 on the computer, choose "Pair a phone", and scan the code with a phone on the same Wi-Fi.
-4. Turn on LINK for the decks. If they aren't linked, line the grid up with TAP and NUDGE.
+4. Turn on LINK for the decks. If the count is off, press SET BEAT 1 on the first beat of a bar: it moves the beat and keeps the tempo. NUDGE does the fine tuning. TAP, four times or more, gives the Station a tempo of its own, which drifts away from Rekordbox's unless both are equal. LINK goes back to Rekordbox's tempo and beat.
 
 Tap a sound to play it and to choose what the X-PAD rolls. "Roll" makes it roll the music instead. Hold is on at the start: a roll goes on after you lift, until you touch the same zone again or switch Hold off. On the computer, Q W E R play the sounds and 1 to 5 the X-PAD.
 

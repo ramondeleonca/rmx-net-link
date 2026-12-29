@@ -23,16 +23,16 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use controls::Controls;
+use controls::{BEATS_PER_BAR, Controls};
 use engine::Shared;
 use pairing::Pairing;
 use rusty_link::{AblLink, SessionState};
 use serde_json::{Value, json};
 use sounds::{BUTTONS, Sound};
-use std::{net::SocketAddr, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}}, time::Duration};
+use std::{hash::{DefaultHasher, Hash, Hasher}, net::SocketAddr, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}}, time::Duration};
 use tokio::{net::TcpListener, sync::watch, time::{Instant, sleep_until}};
 
-const BEATS_PER_BAR: f64 = 4.0;
+const PAGE: &str = include_str!("../../panel/dist/index.html");
 /// Smaller jumps are Link's own fine clock corrections, about half a millisecond at 120 BPM.
 const BEAT_TOLERANCE: f64 = 0.001;
 /// A device whose finger is on the X-PAD counts as lost after this long without a message.
@@ -140,6 +140,11 @@ impl Station {
         if message["type"] == "ping" {
             return Some(json!({ "type": "pong", "id": message["id"], "time": self.link.clock_micros() }));
         }
+        if message["type"] == "bar" {
+            let (now, link) = (self.link.clock_micros(), *self.timeline.borrow());
+            self.change(|controls| controls.start_bar(now, link.beat_at(now), link.tempo));
+            return None;
+        }
         let mut hit = Ok(None);
         self.change(|controls| hit = controls.follow(message, panel, self.link.clock_micros()));
         match hit {
@@ -184,6 +189,7 @@ impl Station {
     }
 
     async fn serve(mut self, mut socket: WebSocket, own_computer: bool) {
+        if socket.send(text(json!({ "type": "page", "version": page_version() }))).await.is_err() { return }
         if own_computer {
             if socket.send(text(self.pairing.message())).await.is_err() { return }
         } else if !self.pair(&mut socket).await {
@@ -232,11 +238,18 @@ impl Station {
         Router::new()
             .route("/", get(|| async {
                 // Other websites must not show the Panel inside theirs and trick the DJ into clicking it.
-                ([(header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")], Html(include_str!("../../panel/dist/index.html")))
+                ([(header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")], Html(PAGE))
             }))
             .route("/ws", get(connect))
             .with_state(self)
     }
+}
+
+/// Changes with every change of the page, so that an open Panel can tell that it is outdated.
+fn page_version() -> String {
+    let mut hasher = DefaultHasher::new();
+    PAGE.hash(&mut hasher);
+    format!("{:x}", hasher.finish())
 }
 
 fn text(message: Value) -> Message {
@@ -394,6 +407,7 @@ mod tests {
         assert!(open(address, &own, Some(&format!("http://{own}"))).await.is_ok());
         // Any other name for this computer has to pair, like another device.
         let mut phone = open(address, "192.168.1.5:4730", Some("http://192.168.1.5:4730")).await.unwrap();
+        assert_eq!(next(&mut phone).await, json!({"type": "page", "version": page_version()}));
         assert_eq!(next(&mut phone).await, json!({"type": "unpaired"}));
         say(&mut phone, json!({"type": "set", "level": 0.1})).await;
         assert_eq!(next(&mut phone).await["wrong"], true);

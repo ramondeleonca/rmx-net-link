@@ -20,6 +20,8 @@ Playable now on macOS: everything below except the Station's own window (its pag
 - **Scene FX**: ten effects, one at a time, after Isolate FX and on the same sources. The wheel sets the amount, and at its left end the sound passes unchanged. Echoes follow the Grid's tempo.
 - **Release FX**: vinyl brake, echo and back spin on a lever that springs back. While pulled, only the effect is heard, whatever the FX sources are, and pulling further ends it sooner. Letting go leaves the clean track: every other effect, the Roll and Overdub are off.
 - **Overdub**: Hits repeat every four beats on the Grid, as they were played. Overdub or Hold, held while a sound button is pressed, deletes or mutes that sound. A sound card that reconnects starts without the loop or a Roll.
+- **TAP** gives the Station its own tempo and beat, until LINK is pressed. It never changes the Link Session's. A pause of over a second starts a new count.
+- **SET BEAT 1** makes the moment it is pressed the first beat of the bar and keeps the tempo. Within an eighth of a beat of the Grid, only the count changes.
 - **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All but the Scene wheel rest at their center and snap into it. The wheel rests at its left end. A double tap returns a knob to where it rests. Only the knob itself grows while in use.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.

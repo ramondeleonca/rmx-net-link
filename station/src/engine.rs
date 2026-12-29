@@ -56,6 +56,8 @@ pub struct Settings {
     pub nudge: f64,
     /// A tapped Grid that replaces Link's: its tempo and the time of one of its beats.
     pub tapped: Option<(f64, i64)>,
+    /// Moves the beat of Link's Grid, in beats.
+    pub aligned: f64,
     pub roll: Option<Roll>,
     /// The Overdub loop, or none while Overdub is off.
     pub looped: Option<[Looped; SOUNDS]>,
@@ -233,7 +235,7 @@ impl Engine {
         let settings = self.shared.settings.try_lock().map_or(self.settings, |s| *s);
         let (tempo, beat) = match settings.tapped {
             Some((tempo, time)) => (tempo, (clock.time - time) as f64 * tempo / 60e6),
-            None => (clock.tempo, clock.beat),
+            None => (clock.tempo, clock.beat + settings.aligned),
         };
         let tempo = tempo.max(SLOWEST_TEMPO);
         let beat = beat - settings.nudge * tempo / 60e6;
@@ -415,7 +417,7 @@ mod tests {
     const BEAT: usize = 24_000;
 
     fn settings() -> Settings {
-        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, looped: None, isolate: None, knobs: [0.0; 3], scene: None, amount: 0.0, subs: [0.0; 2], release: Release::Brake, pulled: 0.0, sources: [true; 2] }
+        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, aligned: 0.0, roll: None, looped: None, isolate: None, knobs: [0.0; 3], scene: None, amount: 0.0, subs: [0.0; 2], release: Release::Brake, pulled: 0.0, sources: [true; 2] }
     }
 
     /// Sound 0 is one loud frame; the rest are silent.
@@ -603,6 +605,15 @@ mod tests {
         run(&mut engine, 6 * BEAT, 2 * BEAT, bass);
         let out = run(&mut engine, 8 * BEAT, 2560, bass);
         assert!(out.iter().enumerate().all(|(i, v)| *v == bass(8 * BEAT + i)));
+    }
+
+    #[test]
+    fn an_aligned_beat_moves_the_grid() {
+        let mut engine = engine();
+        // The DJ tapped a tenth of a beat late.
+        set(&engine, |s| { s.aligned = -0.1; s.roll = Some(Roll { beats: 1.0, of: Rolled::Sound(0) }) });
+        let hits = loud(&run(&mut engine, 12_800, 2 * BEAT, |_| 0.0));
+        assert!(hits.len() == 2 && hits[0].abs_diff(BEAT + 2400 - 12_800) <= 1, "{hits:?}");
     }
 
     #[test]

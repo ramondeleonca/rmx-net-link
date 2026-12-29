@@ -12,6 +12,7 @@ export type Controls = {
   zone: number | null
   nudge: number
   tapped: { tempo: number; time: number } | null
+  aligned: number | null
   isolate: number | null
   low: number
   mid: number
@@ -47,6 +48,7 @@ type Message =
   | ({ type: 'insert' } & Insert)
   | ({ type: 'pairing' } & Pairing)
   | { type: 'meters'; input: number; output: number }
+  | { type: 'page'; version: string }
   | { type: 'unpaired'; wrong?: boolean }
   | { type: 'paired'; secret: string }
   | { type: 'pong'; id: number; time: number }
@@ -55,6 +57,8 @@ type Message =
 const SECRET = 'rmx-net-link-secret'
 const PING_EVERY = 1000
 const SILENT_FOR = 4000
+/** What two good clocks may drift apart in ten seconds, in microseconds. */
+const CLOCK_DRIFT = 2000
 
 const nothing: Station = { connection: 'connecting', wrongPin: false, controls: null, link: null, insert: null, pairing: null }
 let state = nothing
@@ -79,6 +83,8 @@ export let meters = { input: 0, output: 0 }
 
 const micros = () => performance.now() * 1000
 let clocks: { trip: number; offset: number }[] = []
+/** The page that the Station serves. It changes when the Station is updated. */
+let version: string | undefined
 
 /** The position on the Grid right now, in beats. */
 export function gridBeat(): number | null {
@@ -86,7 +92,7 @@ export function gridBeat(): number | null {
   if (!link || !controls || !clocks.length) return null
   const { offset } = clocks.reduce((a, b) => (a.trip < b.trip ? a : b))
   const now = micros() + offset - controls.nudge * 1000
-  const { tempo, beat, time } = controls.tapped ? { ...controls.tapped, beat: 0 } : link
+  const { tempo, beat, time } = controls.tapped ? { ...controls.tapped, beat: 0 } : { ...link, beat: link.beat + (controls.aligned ?? 0) }
   return beat + ((now - time) * tempo) / 60e6
 }
 
@@ -94,26 +100,43 @@ function connect() {
   const current = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`))
   const pings = new Map<number, number>()
   let pingId = 0
-  let heard = performance.now()
-  const timer = setInterval(() => {
-    // Wi-Fi can vanish without closing the connection.
-    if (performance.now() - heard > SILENT_FOR) return current.close(), lost()
-    if (state.connection !== 'open') return void (heard = performance.now())
+  // Date, because the other clock can stop while a device sleeps.
+  let heard = Date.now()
+  let checked = heard
+  let answered = false
+  const ping = () => {
     pings.set(++pingId, micros())
     send({ type: 'ping', id: pingId })
+  }
+  const check = () => {
+    const now = Date.now()
+    const slept = now - checked > SILENT_FOR
+    checked = now
+    // Wi-Fi can vanish without closing the connection, and can swallow a new one. After a sleep,
+    // nothing that was known before can be trusted.
+    if ((slept && !document.hidden) || now - heard > SILENT_FOR) return current.close(), lost()
+    // While someone types the PIN, nobody sends anything.
+    if (answered && state.connection !== 'open') heard = now
+  }
+  const timer = setInterval(() => {
+    check()
+    if (socket === current && state.connection === 'open') ping()
   }, PING_EVERY)
   const lost = () => {
     if (socket !== current) return
     socket = undefined
     clearInterval(timer)
+    document.removeEventListener('visibilitychange', check)
     clocks = []
     meters = { input: 0, output: 0 }
     update(nothing)
     setTimeout(connect, 1000)
   }
+  document.addEventListener('visibilitychange', check)
   current.onclose = lost
   current.onmessage = ({ data }) => {
-    heard = performance.now()
+    heard = Date.now()
+    answered = true
     const message: Message = JSON.parse(data)
     switch (message.type) {
       case 'unpaired': {
@@ -129,9 +152,17 @@ function connect() {
         const now = micros()
         const sent = pings.get(message.id) ?? now
         pings.delete(message.id)
-        clocks = [...clocks.slice(-9), { trip: now - sent, offset: message.time - (sent + now) / 2 }]
+        const clock = { trip: now - sent, offset: message.time - (sent + now) / 2 }
+        // Each is wrong by half its trip at most. If two differ by more, one of the clocks jumped.
+        const agrees = clocks.every(old => Math.abs(old.offset - clock.offset) <= (old.trip + clock.trip) / 2 + CLOCK_DRIFT)
+        clocks = agrees ? [...clocks.slice(-9), clock] : [clock]
         return
       }
+      case 'page':
+        // An updated Station may not understand the old page.
+        if (version && version !== message.version) location.reload()
+        version = message.version
+        return
       case 'pairing':
         return update({ pairing: message })
       case 'meters':
@@ -141,6 +172,8 @@ function connect() {
       case 'insert':
         return update({ insert: message })
       case 'controls':
+        // The beat lights need the Station's clock at once.
+        if (!pingId) ping()
         return update({ connection: 'open', controls: message })
       case 'error':
         console.warn(message.message)
