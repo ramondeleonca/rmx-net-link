@@ -50,7 +50,7 @@ One of 16 places for the DJ's own samples, arranged as 4 **Banks** of 4.
 Four **Slots** that take over the four **Source** buttons together.
 
 **Hold**:
-Keeps the last **Roll** going after the finger lifts.
+Keeps the last **Roll** going after the finger lifts. On at the start.
 _Avoid_: Latch
 
 **Overdub**:

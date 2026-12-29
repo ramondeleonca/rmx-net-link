@@ -2,7 +2,16 @@
 
 Connect to `/ws` on the Station. Every message is a JSON object with a `type`. Ignore types and fields you don't know: more will come.
 
-There are no controls yet, and the Station never sets the tempo of a Link Session it joins. If it is the first program there, it starts one at 120 BPM. It listens on `127.0.0.1:4730` by default, because Pairing isn't built.
+The Station listens on port 4730. It never sets the tempo of a Link Session it joins. If it is the first program there, it starts one at 120 BPM.
+
+## Pairing
+
+A program on the Station's own computer, connecting to `127.0.0.1` or `localhost`, needs no Pairing. Any other gets `{"type":"unpaired"}` first and must answer with one of these:
+
+    {"type":"pair","pin":"123456"}
+    {"type":"pair","secret":"..."}
+
+The answer is `{"type":"paired","secret":"..."}`. Keep the secret: it works next time, also after a restart. The PIN changes at every start. A wrong answer gets `{"type":"unpaired","wrong":true}` after a second. Browsers may only connect from the Station's own page.
 
 ## From the Station
 
@@ -22,6 +31,23 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 - `waiting`: what is missing, as text for a person. `null` while `running`.
 
+`meters`: the loudest sample of the Master since the last message, before and after the Station's sounds, 0 to 1 or above. Sent about 16 times a second while it changes.
+
+    {"type":"meters","input":0.52,"output":0.61}
+
+`controls`: the whole state of the Panel, sent on connecting and on each change by anyone.
+
+    {"type":"controls","level":0.8,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
+     "rolled":null,"zone":null,"nudge":0,"tapped":null,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"]}
+
+- `rolled`: the button whose sound the X-PAD rolls, 0 to 3, or `null` for the track.
+- `zone`: the zone that is rolling, 0 to 4 for 1/8, 1/4, 1/2, 1 and 2 beats, or `null`.
+- `tapped`: `{"tempo","time"}` of a tapped Grid that replaces Link's, with the time of one beat, or `null`.
+- `lost`: a device disconnected while touching the X-PAD, and its Roll goes on until someone sends `stop` or `keep`.
+- `names`: the four buttons of the current Bank. An empty name is an empty Slot.
+
+`pairing`: only to programs on the Station's own computer. Holds `address`, `pin`, and `code`, an SVG image of the QR code.
+
 `pong`: answers a `ping` with the same `id` and the Station's clock.
 
     {"type":"pong","id":1,"time":176003024015}
@@ -31,6 +57,14 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
     {"type":"error","message":"unknown message"}
 
 ## To the Station
+
+- `{"type":"hit","button":0}` plays a button and makes it the one the X-PAD rolls.
+- `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts. Touching the zone that Hold keeps going stops it.
+- `{"type":"set", ...}` sets one or more of `level` (0 to 1), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
+- `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link.
+- `{"type":"stop"}` ends the Roll. `{"type":"keep"}` keeps it and clears `lost`.
+
+While touching the X-PAD, send something at least every 3 seconds, such as a `ping`. After 4 seconds of silence the Station counts the device as lost.
 
 `ping`: any `id`. Use it to learn the Station's clock: `offset = pong.time - (sent + received) / 2`, both in your own microseconds. Repeat it and keep the answer with the shortest round trip.
 
