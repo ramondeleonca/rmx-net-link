@@ -31,6 +31,7 @@ const BEATS_PER_BAR: f64 = 4.0;
 const BEAT_TOLERANCE: f64 = 0.001;
 /// A device whose finger is on the X-PAD counts as lost after this long without a message.
 const LOST_AFTER: Duration = Duration::from_secs(4);
+const METER_EVERY: Duration = Duration::from_millis(60);
 
 /// The beat at one moment. With the tempo it gives the beat at any other moment.
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +82,8 @@ struct Station {
     names: Arc<Vec<Vec<String>>>,
     timeline: watch::Receiver<Timeline>,
     insert: watch::Receiver<InsertState>,
+    /// The peaks of the Master, before and after our sounds.
+    meters: watch::Receiver<[f32; 2]>,
 }
 
 impl Station {
@@ -103,10 +106,20 @@ impl Station {
                 });
             }
         });
+        let (sender, meters) = watch::channel([0.0; 2]);
+        let peaks = shared.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(METER_EVERY);
+            while !sender.is_closed() {
+                tick.tick().await;
+                let now = [0, 1].map(|i| f32::from_bits(peaks.peaks[i].swap(0, Relaxed)));
+                sender.send_if_modified(|sent| std::mem::replace(sent, now) != now);
+            }
+        });
         let names = sounds.chunks(BUTTONS).map(|bank| bank.iter().map(|s| s.name.clone()).collect()).collect();
         Self {
             link, controls: Arc::new(watch::Sender::new(Controls::default())), shared,
-            pairing: Arc::new(pairing), names: Arc::new(names), timeline, insert,
+            pairing: Arc::new(pairing), names: Arc::new(names), timeline, insert, meters,
         }
     }
 
@@ -175,6 +188,10 @@ impl Station {
             let reply = tokio::select! {
                 Ok(()) = self.timeline.changed() => self.timeline.borrow_and_update().message(),
                 Ok(()) = self.insert.changed() => insert_message(&self.insert.borrow_and_update()),
+                Ok(()) = self.meters.changed() => {
+                    let [input, output] = *self.meters.borrow_and_update();
+                    text(json!({ "type": "meters", "input": input, "output": output }))
+                }
                 Ok(()) = controls.changed() => text(self.controls_message(&controls.borrow_and_update())),
                 () = sleep_until(heard + LOST_AFTER), if touching => break,
                 received = socket.recv() => {
@@ -379,6 +396,8 @@ mod tests {
         let mut one = open(address, &host, None).await.unwrap();
         let mut two = open(address, &host, None).await.unwrap();
         next_of(&mut two, "controls").await;
+        say(&mut one, json!({"type": "set", "hold": false})).await;
+        assert_eq!(next_of(&mut two, "controls").await["hold"], false);
         say(&mut one, json!({"type": "pad", "zone": 3})).await;
         assert_eq!(next_of(&mut two, "controls").await["zone"], 3);
         drop(one);

@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type PointerEvent } from 'react'
+import { Body } from './Body'
 import { Knob } from './Knob'
-import { gridBeat, send, set, useStation, type Controls, type Station } from './station'
+import { gridBeat, meters, send, set, useStation, type Controls, type Station } from './station'
 
 const ZONES = ['1/8', '1/4', '1/2', '1/1', '2/1']
 const HIT_KEYS = ['q', 'w', 'e', 'r']
 const NUDGE_STEP = 5
+/** The loudness that lights each step of a meter, in dB below full scale. */
+const METER_STEPS = [-30, -24, -18, -15, -12, -9, -6, -3, -1, 0]
+
+/** A place on the unit, in the units of Body.tsx. */
+const at = (x: number, y: number, width: number, height: number) =>
+  Object.fromEntries(Object.entries({ left: x, top: y, width, height }).map(([side, n]) => [side, `calc(${n} * var(--u))`]))
 
 const hit = (button: number) => send({ type: 'hit', button })
 const pad = (zone: number | null) => send({ type: 'pad', zone })
@@ -27,11 +34,63 @@ export function App() {
 }
 
 function Panel({ station, controls }: { station: Station; controls: Controls }) {
-  const [busy, setBusy] = useState(false)
+  const { link, insert, pairing } = station
+  const [pairingOpen, setPairingOpen] = useState(false)
+  const [choosingBank, setChoosingBank] = useState(false)
   useKeyboard()
+  const chooseBank = (bank: number) => (set({ bank }), setChoosingBank(false))
+  const { nudge } = controls
   return (
-    <main className={busy ? 'panel busy' : 'panel'}>
-      <Status station={station} controls={controls} />
+    <main className="panel">
+      <div className="unit">
+        <Body bank={controls.bank} />
+
+        <Meters />
+        <p role="status" className={insert?.running ? 'sound' : 'sound waiting'} style={at(42, 84, 172, 30)}>
+          {insert?.running ? 'Sound on' : insert?.waiting}
+        </p>
+        {pairing
+          ? <button className="small" style={at(222, 84, 80, 26)} onClick={() => setPairingOpen(true)}>Pair a phone</button>
+          : document.fullscreenEnabled && <button className="small" style={at(222, 84, 80, 26)} onClick={fullScreen}>Full screen</button>}
+
+        <Press className="led red" style={at(336, 24, 78, 30)} aria-pressed={controls.quantize} act={() => set({ quantize: !controls.quantize })}>Quantize</Press>
+        <Press className="key" style={at(336, 62, 37, 28)} aria-label="Nudge the grid earlier" act={() => set({ nudge: nudge - NUDGE_STEP })}>−</Press>
+        <Press className="key" style={at(377, 62, 37, 28)} aria-label="Nudge the grid later" act={() => set({ nudge: nudge + NUDGE_STEP })}>+</Press>
+        <Press className="plain" style={at(336, 93, 78, 18)} aria-label={`Nudge ${nudge} milliseconds. Reset`} act={() => set({ nudge: 0 })}>
+          Nudge {nudge > 0 ? '+' : ''}{nudge} ms
+        </Press>
+        <Tempo tempo={controls.tapped?.tempo ?? link?.tempo} />
+        <Beats />
+        <Press className="led red" style={at(538, 24, 62, 30)} aria-pressed={!controls.tapped} act={() => set({ tapped: null })}>
+          Link{link && link.peers > 0 ? ` ${link.peers}` : ''}
+        </Press>
+        <Press className="key round" style={at(546, 64, 44, 44)} act={() => send({ type: 'tap' })}>Tap</Press>
+        <button className="slide" role="switch" aria-checked={controls.quantize_hits} aria-label="Hits wait for the grid" style={at(910, 22, 76, 64)}
+          onClick={() => set({ quantize_hits: !controls.quantize_hits })}>
+          <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
+        </button>
+
+        <Press className="key" style={at(40, 262, 46, 42)} aria-label="Choose a bank" aria-pressed={choosingBank} act={() => setChoosingBank(!choosingBank)}>{null}</Press>
+        {choosingBank
+          ? ['Drums', 'Bank 1', 'Bank 2', 'Bank 3', 'Bank 4'].map((name, bank) => (
+            <Press key={name} className="led green choice" style={at(116 + 74 * bank, 262, 66, 42)} aria-pressed={controls.bank === bank} act={() => chooseBank(bank)}>{name}</Press>
+          ))
+          : <>
+            <Press className="led green" style={at(116, 262, 66, 42)} aria-pressed={controls.rolled === null} act={() => set({ rolled: null })}>Roll</Press>
+            {controls.names.map((name, button) => (
+              <Press key={button} className="led green hit" style={at(190 + 74 * button, 262, 66, 42)} aria-pressed={controls.rolled === button}
+                disabled={!name} act={() => hit(button)}><span>{name || 'Empty'}</span></Press>
+            ))}
+          </>}
+        <button className="led green" style={at(506, 262, 50, 42)} aria-label="Overdub, not built yet" disabled />
+
+        <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} rest={0.8} style={at(30, 312, 64, 106)}
+          format={value => `${Math.round(value * 100)}%`} onChange={level => set({ level })} />
+        <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} rest={0} style={at(118, 312, 64, 106)}
+          format={value => `${value > 0 ? '+' : ''}${value}`} onChange={pitch => set({ pitch })} />
+        <Strip zone={controls.zone} rolls={controls.rolled === null ? 'the track' : controls.names[controls.rolled]} />
+        <Press className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} act={() => set({ hold: !controls.hold })}>Hold</Press>
+      </div>
       {controls.lost && (
         <div className="lost" role="alert">
           <span>A device disconnected during a roll. It is still playing.</span>
@@ -39,53 +98,11 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
           <Press act={() => send({ type: 'keep' })}>Keep it</Press>
         </div>
       )}
-      <Later name="Scene FX" className="scene" />
-      <Later name="Isolate FX" className="isolate" />
-      <section className="xpad" aria-label="X-PAD">
-        <div className="buttons">
-          <div className="hits">
-            {controls.names.map((name, button) => (
-              <Press key={button} className="hit" aria-pressed={controls.rolled === button} disabled={!name} act={() => hit(button)}>
-                {name || 'Empty'}
-              </Press>
-            ))}
-            <Press className="hit track" aria-pressed={controls.rolled === null} act={() => set({ rolled: null })}>Track</Press>
-          </div>
-          <div className="switches">
-            <label className="bank">
-              <span>Bank</span>
-              <select value={controls.bank} onChange={event => set({ bank: +event.target.value })}>
-                <option value={0}>Drums</option>
-                {[1, 2, 3, 4].map(bank => <option key={bank} value={bank}>{bank}</option>)}
-              </select>
-            </label>
-            <Switch on={controls.hold} onChange={hold => set({ hold })}>Hold</Switch>
-            <Switch on={controls.quantize} onChange={quantize => set({ quantize })}>Quantize</Switch>
-            <Switch on={controls.quantize_hits} onChange={quantize_hits => set({ quantize_hits })}>Quantize hits</Switch>
-          </div>
-        </div>
-        <div className="knobs">
-          <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} rest={0.8} onHold={setBusy}
-            format={value => `${Math.round(value * 100)}%`} onChange={level => set({ level })} />
-          <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} rest={0} onHold={setBusy}
-            format={value => `${value > 0 ? '+' : ''}${value}`} onChange={pitch => set({ pitch })} />
-        </div>
-        <Strip zone={controls.zone} rolls={controls.rolled === null ? 'track' : controls.names[controls.rolled]} />
-      </section>
-      <Later name="Release FX" className="release" />
       <p className="sideways">Turn your phone sideways to play.</p>
+      {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
     </main>
   )
 }
-
-const Switch = ({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) => (
-  <Press className="switch" aria-pressed={on} act={() => onChange(!on)}>{children}</Press>
-)
-
-/** Holds the place of a section that is not built yet. */
-const Later = ({ name, className }: { name: string; className: string }) => (
-  <section className={`later ${className}`} aria-label={`${name}, not built yet`}><h2>{name}</h2></section>
-)
 
 function Strip({ zone, rolls }: { zone: number | null; rolls: string }) {
   // The newest finger decides. When it lifts, the one before it takes over again.
@@ -113,36 +130,10 @@ function Strip({ zone, rolls }: { zone: number | null; rolls: string }) {
   // The strip can go away under a finger, for example when the connection drops.
   useEffect(() => () => { if (sent.current !== null) pad(null) }, [])
   return (
-    <div className="strip" role="group" aria-label={`X-PAD, rolls ${rolls}. Keys 1 to 5.`}
+    <div className="strip" style={at(206, 326, 272, 88)} role="group" aria-label={`X-PAD, rolls ${rolls}. Keys 1 to 5.`}
       onPointerDown={touch} onPointerMove={touch} onPointerUp={lift} onPointerCancel={lift}>
-      {ZONES.map((name, i) => <span key={name} className={i === zone ? 'zone on' : 'zone'}>{name}</span>)}
+      {ZONES.map((name, i) => <span key={name} className={i === zone ? 'zone on' : 'zone'}><b>{name}</b></span>)}
     </div>
-  )
-}
-
-function Status({ station, controls }: { station: Station; controls: Controls }) {
-  const { link, insert, pairing } = station
-  const [pairingOpen, setPairingOpen] = useState(false)
-  const tempo = controls.tapped?.tempo ?? link?.tempo
-  return (
-    <header>
-      <Beats />
-      <output className="tempo" aria-label="Tempo">{tempo?.toFixed(1) ?? '--'}</output>
-      <Press act={() => send({ type: 'tap' })}>Tap</Press>
-      <Press aria-pressed={!controls.tapped} act={() => set({ tapped: null })}>
-        Link{link && link.peers > 0 ? ` ${link.peers}` : ''}
-      </Press>
-      <div className="nudge" role="group" aria-label="Nudge the grid">
-        <Press aria-label="Earlier" act={() => set({ nudge: controls.nudge - NUDGE_STEP })}>−</Press>
-        <Press aria-label="Reset nudge" act={() => set({ nudge: 0 })}>{controls.nudge > 0 ? '+' : ''}{controls.nudge} ms</Press>
-        <Press aria-label="Later" act={() => set({ nudge: controls.nudge + NUDGE_STEP })}>+</Press>
-      </div>
-      <p role="status" className={insert?.running ? 'sound' : 'sound waiting'}>{insert?.running ? 'Sound on' : insert?.waiting}</p>
-      {pairing
-        ? <button onClick={() => setPairingOpen(true)}>Pair a phone</button>
-        : document.fullscreenEnabled && <button onClick={fullScreen}>Full screen</button>}
-      {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
-    </header>
   )
 }
 
@@ -153,21 +144,67 @@ async function fullScreen() {
   await (screen.orientation as { lock?: (to: string) => Promise<void> }).lock?.('landscape').catch(() => {})
 }
 
-/** Drawn outside React, because it follows the music. */
-function Beats() {
+/** Runs on every frame, outside React, for lights that follow the music. */
+function useFrames(draw: (lights: HTMLElement) => void) {
   const lights = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let frame = 0
-    const draw = () => {
-      const beat = gridBeat()
-      const now = beat === null ? -1 : ((Math.floor(beat) % 4) + 4) % 4
-      ;[...(lights.current?.children ?? [])].forEach((light, i) => light.classList.toggle('on', i === now))
-      frame = requestAnimationFrame(draw)
+    const next = () => {
+      if (lights.current) draw(lights.current)
+      frame = requestAnimationFrame(next)
     }
-    draw()
+    next()
     return () => cancelAnimationFrame(frame)
   }, [])
-  return <div className="beats" ref={lights} aria-hidden="true"><i /><i /><i /><i /></div>
+  return lights
+}
+const light = (row: Element, lit: (i: number) => boolean) => [...row.children].forEach((led, i) => led.classList.toggle('on', lit(i)))
+
+function Beats() {
+  const lights = useFrames(row => {
+    const beat = gridBeat()
+    const now = beat === null ? -1 : ((Math.floor(beat) % 4) + 4) % 4
+    light(row, i => i === now)
+  })
+  return <div className="beats" style={at(426, 76, 84, 12)} ref={lights} aria-hidden="true"><i /><i /><i /><i /></div>
+}
+
+function Meters() {
+  const shown = useRef([0, 0])
+  const lights = useFrames(({ children: [input, output] }) => {
+    // A peak falls back slowly, so the eye can catch it.
+    shown.current = [meters.input, meters.output].map((peak, i) => Math.max(peak, shown.current[i] * 0.94))
+    ;[input, output].forEach((row, r) => light(row.lastElementChild!, i => 20 * Math.log10(shown.current[r]) >= METER_STEPS[i] - 0.01))
+  })
+  const leds = METER_STEPS.map(step => <i key={step} />)
+  return (
+    <div className="meters" style={at(42, 26, 262, 52)} ref={lights} aria-hidden="true">
+      <div><b>Input</b><span>{leds}</span></div>
+      <div><b>Output</b><span>{leds}</span></div>
+      <div className="scale"><b>dB</b><span>{METER_STEPS.map(step => <u key={step}>{step || 'over'}</u>)}</span></div>
+    </div>
+  )
+}
+
+/** Which of a digit's seven bars are lit: top, two right, bottom, two left, middle. */
+const DIGITS: Record<string, string> = { 0: '1111110', 1: '0110000', 2: '1101101', 3: '1111001', 4: '0110011', 5: '1011011', 6: '1011111', 7: '1110000', 8: '1111111', 9: '1111011' }
+const BARS = ['M3 1H13L11 4H5Z', 'M14 2V13L12.500 14.500L11 12V5Z', 'M14 16V27L11 24V17L12.500 15Z', 'M3 28H13L11 25H5Z', 'M2 16V27L5 24V17L3.500 15Z', 'M2 2V13L3.500 14.500L5 12V5Z', 'M4 14.500L5.500 13H10.500L12 14.500L10.500 16H5.500Z']
+
+function Tempo({ tempo }: { tempo?: number }) {
+  const digits = tempo?.toFixed(1).replace('.', '').padStart(4) ?? '    '
+  return (
+    <div className="tempo" style={at(426, 26, 104, 36)} role="img" aria-label={`Tempo ${tempo?.toFixed(1) ?? 'unknown'}`}>
+      <svg viewBox="0 0 74 29">
+        {[...digits].map((digit, d) => (
+          <g key={d} transform={`translate(${d * 18 + (d === 3 ? 3 : 1.500)} 0) skewX(-5)`}>
+            {BARS.map((bar, i) => <path key={bar} d={bar} className={DIGITS[digit]?.[i] === '1' ? 'on' : ''} />)}
+          </g>
+        ))}
+        <circle cx="53" cy="27.200" r="1.700" className={tempo ? 'on' : ''} />
+      </svg>
+      <span>BPM</span>
+    </div>
+  )
 }
 
 /** Q W E R play the buttons and 1 to 5 the X-PAD, for playing on the computer. */

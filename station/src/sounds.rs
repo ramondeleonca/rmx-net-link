@@ -8,6 +8,7 @@ pub const BANKS: usize = 4;
 /// The built-in drums, then the Slots of each Bank.
 pub const SOUNDS: usize = BUTTONS * (1 + BANKS);
 const LONGEST_SECONDS: usize = 30;
+const DRUM_PEAK: f32 = 0.8;
 
 pub struct Sound {
     /// Empty for an empty Slot.
@@ -16,25 +17,38 @@ pub struct Sound {
     pub audio: Vec<[f32; 2]>,
 }
 
-/// Loads the first four WAV files, by name, of the folders `bank 1` to `bank 4`. Makes the folders
-/// if they are missing, so the DJ can see where samples go.
+/// Loads the DJ's own drums from `drums`, and the first four WAV files, by name, of the folders
+/// `bank 1` to `bank 4`. Makes the folders if they are missing, so the DJ can see where samples go.
 pub fn load(folder: &Path) -> Vec<Sound> {
     let mut sounds = drums();
+    let mut kit: Vec<Sound> = files(&folder.join("drums")).collect();
+    // One gain for the whole kit brings it to the level of the built-in drums and keeps its balance.
+    let peak = kit.iter().flat_map(|s| s.audio.iter().flatten()).fold(0.0f32, |a, b| a.max(b.abs()));
+    if peak > 0.0 { kit.iter_mut().flat_map(|s| s.audio.iter_mut().flatten()).for_each(|v| *v *= DRUM_PEAK / peak) }
+    for (drum, word) in sounds.iter_mut().zip(["kick", "snare", "clap", "hat"]) {
+        if let Some(own) = kit.iter_mut().find(|s| s.name.to_lowercase().contains(word)) {
+            (drum.rate, drum.audio) = (own.rate, std::mem::take(&mut own.audio));
+        }
+    }
     for bank in 1..=BANKS {
-        let folder = folder.join(format!("bank {bank}"));
-        if let Err(error) = std::fs::create_dir_all(&folder) { eprintln!("samples: {}: {error}", folder.display()) }
-        let mut files: Vec<_> = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|f| f.path())
-            .filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
-            .filter(|f| !f.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
-            .collect();
-        files.sort();
-        let mut loaded: Vec<Sound> = files.iter().filter_map(|file| {
-            read(file).inspect_err(|error| eprintln!("samples: skipped {}: {error}", file.display())).ok()
-        }).take(BUTTONS).collect();
+        let mut loaded: Vec<Sound> = files(&folder.join(format!("bank {bank}"))).take(BUTTONS).collect();
         loaded.resize_with(BUTTONS, || Sound { name: String::new(), rate: 48_000.0, audio: vec![] });
         sounds.extend(loaded);
     }
     sounds
+}
+
+/// The WAV files of a folder that can be read, by name.
+fn files(folder: &Path) -> impl Iterator<Item = Sound> {
+    if let Err(error) = std::fs::create_dir_all(folder) { eprintln!("samples: {}: {error}", folder.display()) }
+    let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path())
+        .filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
+        .filter(|f| !f.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .collect();
+    files.sort();
+    files.into_iter().filter_map(|file| {
+        read(&file).inspect_err(|error| eprintln!("samples: skipped {}: {error}", file.display())).ok()
+    })
 }
 
 fn read(file: &Path) -> Result<Sound, hound::Error> {
@@ -69,7 +83,7 @@ fn drums() -> Vec<Sound> {
         let frames = (seconds * RATE) as usize;
         let audio: Vec<f64> = (0..frames).map(|i| wave(i as f64 / RATE, noise()) * ((frames - i) as f64 / 200.0).min(1.0)).collect();
         let peak = audio.iter().fold(0.0f64, |a, b| a.max(b.abs()));
-        Sound { name: name.into(), rate: RATE, audio: audio.iter().map(|v| [(v / peak * 0.8) as f32; 2]).collect() }
+        Sound { name: name.into(), rate: RATE, audio: audio.iter().map(|v| [(v / peak) as f32 * DRUM_PEAK; 2]).collect() }
     };
     let decay = |t: f64, seconds: f64| (-t / seconds).exp();
     let (mut last_clap, mut last_hat) = (0.0, 0.0);
@@ -96,7 +110,8 @@ mod tests {
         let bank = folder.join("bank 2");
         std::fs::create_dir_all(&bank).unwrap();
         std::fs::write(bank.join("a broken.wav"), "not audio").unwrap();
-        for (name, channels, bits) in [("c.WAV", 1, 24), ("b.wav", 2, 16)] {
+        std::fs::create_dir_all(folder.join("drums")).unwrap();
+        for (name, channels, bits) in [("c.WAV", 1, 24), ("b.wav", 2, 16), ("../drums/HI HAT x.wav", 1, 16)] {
             let spec = hound::WavSpec { channels, sample_rate: 44_100, bits_per_sample: bits, sample_format: hound::SampleFormat::Int };
             let mut writer = hound::WavWriter::create(bank.join(name), spec).unwrap();
             for _ in 0..channels * 10 { writer.write_sample(1 << (bits - 2)).unwrap() }
@@ -107,6 +122,7 @@ mod tests {
         assert_eq!(sounds.len(), SOUNDS);
         let names: Vec<_> = sounds.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names[..4], ["Kick", "Snare", "Clap", "Hi-hat"]);
+        assert!(sounds[3].audio.len() == 10 && (sounds[3].audio[0][0] - DRUM_PEAK).abs() < 1e-6 && sounds[0].audio.len() > 10);
         assert_eq!(names[8..12], ["b", "c", "", ""]);
         assert!(sounds[8..10].iter().all(|s| s.audio.len() == 10 && s.audio[3] == [0.5; 2]));
         assert!(sounds[..4].iter().all(|s| s.audio.iter().all(|f| f[0].abs() <= 0.8001)));

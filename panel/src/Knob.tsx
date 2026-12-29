@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 
 const PIXELS_FOR_FULL_RANGE = 220
 const SWEEP = 270
@@ -12,11 +12,11 @@ type Props = {
   rest: number
   format: (value: number) => string
   onChange: (value: number) => void
-  onHold: (held: boolean) => void
+  style: CSSProperties
 }
 
 /** Drag up or down from anywhere on it, relative to the current value. Double tap returns it to rest. */
-export function Knob({ name, value, min, max, step, rest, format, onChange, onHold }: Props) {
+export function Knob({ name, value, min, max, step, rest, format, onChange, style }: Props) {
   const drag = useRef<{ y: number; from: number; value: number } | null>(null)
   const lastTap = useRef(0)
   const [held, setHeld] = useState<number | null>(null)
@@ -38,7 +38,6 @@ export function Knob({ name, value, min, max, step, rest, format, onChange, onHo
     lastTap.current = event.timeStamp
     drag.current = { y: event.clientY, from: again ? rest : value, value }
     setHeld(value)
-    onHold(true)
     if (again) change(rest)
   }
   const move = (event: PointerEvent) => {
@@ -49,12 +48,12 @@ export function Knob({ name, value, min, max, step, rest, format, onChange, onHo
     if (!drag.current) return
     drag.current = null
     setHeld(null)
-    onHold(false)
   }
 
   return (
     <div
       className={held === null ? 'knob' : 'knob held'}
+      style={style}
       role="slider"
       tabIndex={0}
       aria-label={name}
@@ -73,11 +72,9 @@ export function Knob({ name, value, min, max, step, rest, format, onChange, onHo
         change(value + steps * step)
       }}
     >
-      <span className="face">
-        <span className="dial" style={{ rotate: `${((shown - min) / (max - min) - 0.5) * SWEEP}deg` }} />
-      </span>
-      <span className="value">{format(shown)}</span>
       <span className="label">{name}</span>
+      <span className="dial"><i style={{ rotate: `${((shown - min) / (max - min) - 0.5) * SWEEP}deg` }} /></span>
+      <span className="value">{format(shown)}</span>
     </div>
   )
 }

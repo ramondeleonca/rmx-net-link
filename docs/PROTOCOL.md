@@ -31,9 +31,13 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 - `waiting`: what is missing, as text for a person. `null` while `running`.
 
+`meters`: the loudest sample of the Master since the last message, before and after the Station's sounds, 0 to 1 or above. Sent about 16 times a second while it changes.
+
+    {"type":"meters","input":0.52,"output":0.61}
+
 `controls`: the whole state of the Panel, sent on connecting and on each change by anyone.
 
-    {"type":"controls","level":0.8,"pitch":0,"quantize":true,"quantize_hits":false,"hold":false,"bank":0,
+    {"type":"controls","level":0.8,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
      "rolled":null,"zone":null,"nudge":0,"tapped":null,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"]}
 
 - `rolled`: the button whose sound the X-PAD rolls, 0 to 3, or `null` for the track.
@@ -55,7 +59,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 ## To the Station
 
 - `{"type":"hit","button":0}` plays a button and makes it the one the X-PAD rolls.
-- `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts.
+- `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts. Touching the zone that Hold keeps going stops it.
 - `{"type":"set", ...}` sets one or more of `level` (0 to 1), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
 - `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link.
 - `{"type":"stop"}` ends the Roll. `{"type":"keep"}` keeps it and clears `lost`.

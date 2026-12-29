@@ -50,7 +50,7 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            level: 0.8, pitch: 0.0, quantize: true, quantize_hits: false, hold: false, bank: 0, rolled: None,
+            level: 0.8, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
             zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, taps: vec![],
         }
     }
@@ -67,8 +67,10 @@ impl Controls {
             }
             Some("pad") => {
                 let zone = optional_index(&message["zone"], ZONES.len())?;
+                // Touching the zone that Hold keeps going stops it.
+                let held = self.hold && self.touched.is_none() && zone == self.zone;
                 self.touched = zone.map(|_| panel);
-                if zone.is_some() || !self.hold { self.zone = zone }
+                if held { self.zone = None } else if zone.is_some() || !self.hold { self.zone = zone }
                 self.lost = false;
             }
             Some("stop") => (self.zone, self.touched, self.lost) = (None, None, false),
@@ -171,15 +173,17 @@ mod tests {
         let touch = json!({"type": "pad", "zone": 2});
         let lift = json!({"type": "pad", "zone": null});
         let hold = |on: bool| json!({"type": "set", "hold": on});
-        assert_eq!(after(&[touch.clone(), lift.clone()]).zone, None);
-        assert_eq!(after(&[hold(true), touch.clone(), lift.clone()]).zone, Some(2));
+        assert_eq!(after(&[hold(false), touch.clone(), lift.clone()]).zone, None);
+        assert_eq!(after(&[touch.clone(), lift.clone()]).zone, Some(2));
+        assert_eq!(after(&[touch.clone(), lift.clone(), touch.clone(), lift.clone()]).zone, None);
+        assert_eq!(after(&[touch.clone(), lift.clone(), json!({"type": "pad", "zone": 1}), lift.clone()]).zone, Some(1));
         assert_eq!(after(&[hold(true), touch.clone(), lift, hold(false)]).zone, None);
         assert_eq!(after(&[hold(true), touch, hold(false)]).zone, Some(2));
     }
 
     #[test]
     fn a_lost_panel_keeps_the_roll_and_asks() {
-        let mut controls = after(&[json!({"type": "pad", "zone": 1})]);
+        let mut controls = after(&[json!({"type": "set", "hold": false}), json!({"type": "pad", "zone": 1})]);
         controls.lose_panel(2);
         assert!(!controls.lost);
         controls.lose_panel(1);

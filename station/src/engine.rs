@@ -50,11 +50,13 @@ pub struct Settings {
 pub struct Shared {
     pub settings: Mutex<Settings>,
     pub hits: [AtomicU32; SOUNDS],
+    /// The loudest sample of the Master since the last look, before and after our sounds, as bits.
+    pub peaks: [AtomicU32; 2],
 }
 
 impl Shared {
     pub fn new(settings: Settings) -> Self {
-        Self { settings: Mutex::new(settings), hits: [const { AtomicU32::new(0) }; SOUNDS] }
+        Self { settings: Mutex::new(settings), hits: [const { AtomicU32::new(0) }; SOUNDS], peaks: [const { AtomicU32::new(0) }; 2] }
     }
 }
 
@@ -142,6 +144,7 @@ impl Engine {
             }
         }
 
+        let mut peaks = [0.0f32; 2];
         let speed = (settings.pitch / 12.0).exp2();
         for (i, frame) in audio.chunks_exact_mut(channels).enumerate() {
             let beat = beat + i as f64 * beats_per_frame;
@@ -152,7 +155,11 @@ impl Engine {
             if let Some([left, right]) = self.mix(live, track, added) {
                 (frame[0], frame[1]) = (left, right);
             }
+            peaks[0] = peaks[0].max(live[0].abs()).max(live[1].abs());
+            peaks[1] = peaks[1].max(frame[0].abs()).max(frame[1].abs());
         }
+        // The bits of positive floats sort like the floats.
+        for (shared, peak) in self.shared.peaks.iter().zip(peaks) { shared.fetch_max(peak.to_bits(), Relaxed); }
     }
 
     fn change_roll(&mut self, settings: Settings, beat: f64, beats_per_frame: f64) {

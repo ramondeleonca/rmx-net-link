@@ -32,6 +32,7 @@ type Message =
   | ({ type: 'link' } & Link)
   | ({ type: 'insert' } & Insert)
   | ({ type: 'pairing' } & Pairing)
+  | { type: 'meters'; input: number; output: number }
   | { type: 'unpaired'; wrong?: boolean }
   | { type: 'paired'; secret: string }
   | { type: 'pong'; id: number; time: number }
@@ -58,6 +59,9 @@ export function send(message: { type: string; [field: string]: unknown }) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
 }
 export const set = (change: Partial<Controls>) => send({ type: 'set', ...change })
+
+/** The Master's peaks before and after our sounds. Kept outside React, because they change all the time. */
+export let meters = { input: 0, output: 0 }
 
 const micros = () => performance.now() * 1000
 let clocks: { trip: number; offset: number }[] = []
@@ -89,6 +93,7 @@ function connect() {
     socket = undefined
     clearInterval(timer)
     clocks = []
+    meters = { input: 0, output: 0 }
     update(nothing)
     setTimeout(connect, 1000)
   }
@@ -115,6 +120,8 @@ function connect() {
       }
       case 'pairing':
         return update({ pairing: message })
+      case 'meters':
+        return void (meters = message)
       case 'link':
         return update({ connection: 'open', link: message })
       case 'insert':

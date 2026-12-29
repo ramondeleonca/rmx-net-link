@@ -11,9 +11,9 @@ It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or
 3. Open http://127.0.0.1:4730 on the computer, choose "Pair a phone", and scan the code with a phone on the same Wi-Fi.
 4. Turn on LINK for the decks. If they aren't linked, line the grid up with TAP and NUDGE.
 
-Tap a sound to play it and to choose what the X-PAD rolls. "Track" makes it roll the music instead. On the computer, Q W E R play the sounds and 1 to 5 the X-PAD.
+Tap a sound to play it and to choose what the X-PAD rolls. "Roll" makes it roll the music instead. Hold is on at the start: a roll goes on after you lift, until you touch the same zone again or switch Hold off. On the computer, Q W E R play the sounds and 1 to 5 the X-PAD.
 
-Your samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them. Ctrl-C stops it.
+Your own drums go in `~/Music/rmx-net-link/drums`: WAV files with kick, snare, clap or hat in their names replace the built-in ones. More samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them. Ctrl-C stops it.
 
 The Wi-Fi connection isn't encrypted, so use a network you trust. The phone's screen may dim; raise its screen timeout.
 

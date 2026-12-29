@@ -8,15 +8,15 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 ## Version 1
 
-Playable now on macOS: everything below except OVERDUB, the Station's own window (its page opens in a browser), meters, the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
+Playable now on macOS: everything below except OVERDUB, the Station's own window (its page opens in a browser), the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
 
 - **Insert** on macOS and Windows. With nothing playing from us, the Master passes through unchanged. A limiter acts only while we add sound.
 - **Cue**: Matched by default; a setting leaves it undelayed.
 - **X-PAD section**: kick, snare, clap, hi-hat, samples, Rolls of Sources and of the track, HOLD, OVERDUB, PITCH, LEVEL, QUANTIZE, NUDGE, TAP.
 - **Hits** are immediate. A setting makes them follow QUANTIZE.
-- **Samples** come from Bank folders on the computer. No upload.
-- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. One design: familiar positions, close to its feel, sized for thumbs, without Pioneer's name, logo or artwork. Scene, Isolate and Release FX are shown dimmed.
-- **Knobs**: drag up or down from anywhere on the knob, relative to the current value. The touched section grows while in use.
+- **Samples** come from Bank folders on the computer. A `drums` folder replaces the built-in drums. No upload.
+- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. It looks like the hardware, drawn by us, without Pioneer's name or logo. Scene, Isolate and Release FX are shown with their lights off.
+- **Knobs**: drag up or down from anywhere on the knob, relative to the current value. Only the knob itself grows while in use.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.
 - **Lost Panel**: a small warning on the computer asks whether to stop the sound. It continues until the DJ confirms.
