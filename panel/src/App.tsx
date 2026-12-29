@@ -9,6 +9,26 @@ const NUDGE_STEP = 5
 /** The loudness that lights each step of a meter, in dB below full scale. */
 const METER_STEPS = [-30, -24, -18, -15, -12, -9, -6, -3, -1, 0]
 
+const EFFECTS = [['Isolator', 182], ['Cut /Add', 231], ['Trans /Roll', 343], ['Gate /Drive', 392]] as const
+const BANDS = [['low', 'Low', 150], ['mid', 'Mid', 310], ['high', 'High', 468]] as const
+/** Trans and Roll lengths, as in station/src/isolate.rs. */
+const CYCLES = ['1/1', '1/2', '1/4', '1/8']
+
+/** What an Isolate knob does at this value. */
+function describe(effect: number | null, value: number) {
+  const amount = Math.abs(value)
+  const percent = `${Math.round(amount * 100)}%`
+  const side = (left: string, right: string) => (value < 0 ? left : right)
+  if (value === 0) return '0'
+  switch (effect) {
+    case 0: return value <= -1 ? 'Off' : `${side('−', '+')}${Math.abs(20 * Math.log10(value < 0 ? (1 + value) ** 2 : 1 + value)).toFixed(1)} dB`
+    case 1: return `${side('Cut', 'Add')} ${percent}`
+    case 2: return `${side('Trans', 'Roll')} ${CYCLES[Math.min(3, Math.floor(amount * 4))]}`
+    case 3: return `${side('Gate', 'Drive')} ${percent}`
+    default: return `${side('−', '+')}${percent}`
+  }
+}
+
 /** A place on the unit, in the units of Body.tsx. */
 const at = (x: number, y: number, width: number, height: number) =>
   Object.fromEntries(Object.entries({ left: x, top: y, width, height }).map(([side, n]) => [side, `calc(${n} * var(--u))`]))
@@ -70,6 +90,17 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
           <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
         </button>
 
+        <Press className="led amber" style={at(20, 125, 52, 27)} aria-label="Effects on the track" aria-pressed={controls.fx_input} act={() => set({ fx_input: !controls.fx_input })}>Input</Press>
+        <Press className="led amber" style={at(20, 206, 52, 27)} aria-label="Effects on the X-PAD" aria-pressed={controls.fx_xpad} act={() => set({ fx_xpad: !controls.fx_xpad })}>X-PAD</Press>
+        {EFFECTS.map(([name, x], effect) => (
+          <Press key={name} className="led amber" style={at(x, 125, 46, 27)} aria-pressed={controls.isolate === effect}
+            act={() => set({ isolate: controls.isolate === effect ? null : effect })}>{name}</Press>
+        ))}
+        {BANDS.map(([band, name, x]) => (
+          <Knob key={band} bare name={name} value={controls[band]} min={-1} max={1} step={0.01} style={at(x - 37, 147, 74, 74)}
+            format={value => describe(controls.isolate, value)} onChange={value => set({ [band]: value })} />
+        ))}
+
         <Press className="key" style={at(40, 262, 46, 42)} aria-label="Choose a bank" aria-pressed={choosingBank} act={() => setChoosingBank(!choosingBank)}>{null}</Press>
         {choosingBank
           ? ['Drums', 'Bank 1', 'Bank 2', 'Bank 3', 'Bank 4'].map((name, bank) => (
@@ -84,9 +115,9 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
           </>}
         <button className="led green" style={at(506, 262, 50, 42)} aria-label="Overdub, not built yet" disabled />
 
-        <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} rest={0.8} style={at(30, 312, 64, 106)}
+        <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} style={at(30, 312, 64, 106)}
           format={value => `${Math.round(value * 100)}%`} onChange={level => set({ level })} />
-        <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} rest={0} style={at(118, 312, 64, 106)}
+        <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} style={at(118, 312, 64, 106)}
           format={value => `${value > 0 ? '+' : ''}${value}`} onChange={pitch => set({ pitch })} />
         <Strip zone={controls.zone} rolls={controls.rolled === null ? 'the track' : controls.names[controls.rolled]} />
         <Press className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} act={() => set({ hold: !controls.hold })}>Hold</Press>

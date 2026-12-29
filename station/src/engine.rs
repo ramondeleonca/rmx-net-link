@@ -2,7 +2,7 @@
 //! can be tested without a sound card. `Engine::process` runs on the audio thread: it must not
 //! wait, allocate or print.
 
-use crate::sounds::{SOUNDS, Sound};
+use crate::{isolate::{Effect, Isolate, Now}, sounds::{SOUNDS, Sound}};
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}},
 };
@@ -17,6 +17,8 @@ const FADE_FRAMES: f64 = 96.0;
 /// Per frame. A jump in a rolled track is gone after about 3 ms.
 const STEP_DECAY: f32 = 0.97;
 const CEILING: f32 = 0.98;
+/// A slice quieter than this, 60 dB below full scale, holds nothing worth repeating.
+const SILENCE: f32 = 0.001;
 /// Hits that follow Quantize wait for the next quarter of a beat.
 const HIT_STEPS_PER_BEAT: f64 = 4.0;
 
@@ -44,6 +46,11 @@ pub struct Settings {
     /// A tapped Grid that replaces Link's: its tempo and the time of one of its beats.
     pub tapped: Option<(f64, i64)>,
     pub roll: Option<Roll>,
+    pub isolate: Option<Effect>,
+    /// The Isolate knobs for low, mid and high, -1 to 1.
+    pub knobs: [f32; 3],
+    /// Whether effects apply to the track, and to what the X-PAD section plays.
+    pub sources: [bool; 2],
 }
 
 /// What the controls hand to the audio thread.
@@ -76,10 +83,17 @@ struct Voice {
     ending: f64,
 }
 
-/// A slice of the Master that repeats. The first pass is the live track itself.
-struct Slice {
+/// Repeats a slice of a sound. The first pass is the live sound itself.
+pub struct Roller {
+    pub rolling: bool,
+    /// How much of the sound is replaced by the slice, from 0 to 1.
+    pub replaced: f64,
+    past: Vec<[f32; 2]>,
+    past_end: usize,
     audio: Vec<[f32; 2]>,
     recorded: usize,
+    /// The loudest sample of the slice. Repeating silence would only mute the music.
+    loudest: f32,
     beats: f64,
     /// Beats since the start of the slice, so that repeats stay on the Grid when the tempo or the
     /// length changes.
@@ -92,6 +106,71 @@ struct Slice {
     step: [f32; 2],
 }
 
+impl Roller {
+    pub fn new(longest: usize) -> Self {
+        Self {
+            rolling: false, replaced: 0.0, past: vec![[0.0; 2]; longest], past_end: 0, audio: vec![[0.0; 2]; longest],
+            recorded: 0, loudest: 0.0, beats: 1.0, elapsed: 0.0, position: 0.0, jumped: false, last: [0.0; 2], step: [0.0; 2],
+        }
+    }
+
+    /// Starts from the last Grid line, so that the repeats fall on the Grid, or from right now.
+    pub fn start(&mut self, beats: f64, beat: f64, on_grid: bool, beats_per_frame: f64) {
+        let since = if on_grid { beat.rem_euclid(beats) / beats_per_frame } else { 0.0 };
+        let known = (since.round() as usize).min(self.past.len());
+        for i in 0..known {
+            self.audio[i] = self.past[(self.past_end + self.past.len() - known + i) % self.past.len()];
+        }
+        self.recorded = known;
+        self.beats = beats;
+        self.elapsed = known as f64 * beats_per_frame;
+        self.position = self.elapsed % beats / beats_per_frame;
+        (self.jumped, self.step) = (false, [0.0; 2]);
+        self.loudest = peak(&self.audio[..known]);
+    }
+
+    pub fn resize(&mut self, beats: f64, beats_per_frame: f64) {
+        self.beats = beats;
+        self.position = self.elapsed % beats / beats_per_frame;
+        self.jumped = true;
+        self.loudest = peak(&self.audio[..self.recorded.min((beats / beats_per_frame) as usize)]);
+    }
+
+    /// Keeps the recent sound, and returns the slice while it is heard.
+    pub fn process(&mut self, live: [f32; 2], speed: f64, beats_per_frame: f64) -> Option<[f32; 2]> {
+        self.past[self.past_end] = live;
+        self.past_end = (self.past_end + 1) % self.past.len();
+        self.replaced = (self.replaced + if self.rolling { 1.0 } else { -1.0 } / FADE_FRAMES).clamp(0.0, 1.0);
+        if self.replaced == 0.0 { return None }
+
+        if self.recorded < self.audio.len() {
+            self.audio[self.recorded] = live;
+            self.recorded += 1;
+        }
+        let mut audio = live;
+        if self.elapsed < self.beats {
+            self.loudest = self.loudest.max(peak(&[live]));
+        } else if self.loudest > SILENCE {
+            // A raised pitch reaches the end early, and starts over.
+            if self.position >= self.beats / beats_per_frame { (self.position, self.jumped) = (0.0, true) }
+            audio = between(&self.audio[..self.recorded], self.position);
+            self.position += speed;
+        }
+        if std::mem::take(&mut self.jumped) { self.step = [0, 1].map(|c| self.last[c] - audio[c]) }
+        let audio = [0, 1].map(|c| audio[c] + self.step[c]);
+        self.step = self.step.map(|v| v * STEP_DECAY);
+        self.last = audio;
+
+        let before = (self.elapsed / self.beats).floor();
+        self.elapsed += beats_per_frame;
+        if (self.elapsed / self.beats).floor() != before {
+            self.position = self.elapsed % self.beats / beats_per_frame;
+            self.jumped = true;
+        }
+        Some(audio)
+    }
+}
+
 pub struct Engine {
     shared: Arc<Shared>,
     sounds: Arc<Vec<Sound>>,
@@ -102,11 +181,10 @@ pub struct Engine {
     hit_step: f64,
     /// The beat of the next repeat, while a Sound is rolled.
     next_repeat: f64,
-    past: Vec<[f32; 2]>,
-    past_end: usize,
-    slice: Slice,
-    /// How much of the Master is replaced by the slice, from 0 to 1.
-    replaced: f64,
+    roller: Roller,
+    isolate: Isolate,
+    /// The FX sources, without the jumps of their switches.
+    sources: [f32; 2],
     loudest: f32,
 }
 
@@ -118,9 +196,7 @@ impl Engine {
         Self {
             shared, sounds, settings, rate,
             voices: [None; VOICES], waiting_hits: [false; SOUNDS], hit_step: 0.0, next_repeat: 0.0,
-            past: vec![[0.0; 2]; longest], past_end: 0,
-            slice: Slice { audio: vec![[0.0; 2]; longest], recorded: 0, beats: 1.0, elapsed: 0.0, position: 0.0, jumped: false, last: [0.0; 2], step: [0.0; 2] },
-            replaced: 0.0, loudest: 0.0,
+            roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
         }
     }
 
@@ -150,9 +226,9 @@ impl Engine {
             let beat = beat + i as f64 * beats_per_frame;
             let live = [frame[0], frame[1]];
             self.start_what_is_due(beat);
-            let track = self.track(live, speed, beats_per_frame);
+            let track = self.roller.process(live, speed, beats_per_frame);
             let added = self.voices(speed);
-            if let Some([left, right]) = self.mix(live, track, added) {
+            if let Some([left, right]) = self.mix(live, track, added, beat, beats_per_frame) {
                 (frame[0], frame[1]) = (left, right);
             }
             peaks[0] = peaks[0].max(live[0].abs()).max(live[1].abs());
@@ -164,27 +240,13 @@ impl Engine {
 
     fn change_roll(&mut self, settings: Settings, beat: f64, beats_per_frame: f64) {
         let before = std::mem::replace(&mut self.settings, settings);
+        self.roller.rolling = settings.roll.is_some_and(|r| r.of == Rolled::Track);
         let Some(roll) = settings.roll else { return };
         let grid = |beats: f64| if settings.quantize { beats } else { 0.0 };
         match roll.of {
-            Rolled::Track if before.roll.is_none_or(|b| b.of != Rolled::Track) => {
-                // Start from the last Grid line, so that the repeats fall on the Grid.
-                let since = if grid(roll.beats) > 0.0 { beat.rem_euclid(roll.beats) / beats_per_frame } else { 0.0 };
-                let known = (since.round() as usize).min(self.past.len());
-                for i in 0..known {
-                    self.slice.audio[i] = self.past[(self.past_end + self.past.len() - known + i) % self.past.len()];
-                }
-                self.slice.recorded = known;
-                self.slice.beats = roll.beats;
-                self.slice.elapsed = known as f64 * beats_per_frame;
-                self.slice.position = self.slice.elapsed % roll.beats / beats_per_frame;
-                (self.slice.jumped, self.slice.step) = (false, [0.0; 2]);
-            }
-            Rolled::Track if before.roll != settings.roll => {
-                self.slice.beats = roll.beats;
-                self.slice.position = self.slice.elapsed % roll.beats / beats_per_frame;
-                self.slice.jumped = true;
-            }
+            Rolled::Track if before.roll.is_none_or(|b| b.of != Rolled::Track) =>
+                self.roller.start(roll.beats, beat, settings.quantize, beats_per_frame),
+            Rolled::Track if before.roll != settings.roll => self.roller.resize(roll.beats, beats_per_frame),
             Rolled::Track => {}
             Rolled::Sound(_) => {
                 // Also catches jumps of the Grid, such as another Link program taking over.
@@ -243,52 +305,30 @@ impl Engine {
         sum
     }
 
-    /// Keeps the recent Master, and returns the rolled track while there is one.
-    fn track(&mut self, live: [f32; 2], speed: f64, beats_per_frame: f64) -> Option<[f32; 2]> {
-        self.past[self.past_end] = live;
-        self.past_end = (self.past_end + 1) % self.past.len();
-
-        let rolling = matches!(self.settings.roll, Some(Roll { of: Rolled::Track, .. }));
-        self.replaced = (self.replaced + if rolling { 1.0 } else { -1.0 } / FADE_FRAMES).clamp(0.0, 1.0);
-        if self.replaced == 0.0 { return None }
-
-        let slice = &mut self.slice;
-        if slice.recorded < slice.audio.len() {
-            slice.audio[slice.recorded] = live;
-            slice.recorded += 1;
-        }
-        let mut audio = live;
-        if slice.elapsed >= slice.beats {
-            // A raised pitch reaches the end early, and starts over.
-            if slice.position >= slice.beats / beats_per_frame { (slice.position, slice.jumped) = (0.0, true) }
-            audio = between(&slice.audio[..slice.recorded], slice.position);
-            slice.position += speed;
-        }
-        if std::mem::take(&mut slice.jumped) { slice.step = [0, 1].map(|c| slice.last[c] - audio[c]) }
-        let audio = [0, 1].map(|c| audio[c] + slice.step[c]);
-        slice.step = slice.step.map(|v| v * STEP_DECAY);
-        slice.last = audio;
-
-        let before = (slice.elapsed / slice.beats).floor();
-        slice.elapsed += beats_per_frame;
-        if (slice.elapsed / slice.beats).floor() != before {
-            slice.position = slice.elapsed % slice.beats / beats_per_frame;
-            slice.jumped = true;
-        }
-        Some(audio)
-    }
-
     /// Returns nothing when we add nothing, so the Master stays exactly as it came.
-    fn mix(&mut self, live: [f32; 2], track: Option<[f32; 2]>, added: Option<[f32; 2]>) -> Option<[f32; 2]> {
+    fn mix(&mut self, live: [f32; 2], track: Option<[f32; 2]>, added: Option<[f32; 2]>, beat: f64, beats_per_frame: f64) -> Option<[f32; 2]> {
+        let replaced = self.roller.replaced as f32;
+        let (rolled, sounds) = (track.unwrap_or(live), added.unwrap_or([0.0; 2]));
+        let Settings { isolate: effect, knobs, sources, quantize, .. } = self.settings;
+        for (now, wanted) in self.sources.iter_mut().zip(sources) {
+            *now = (*now + if wanted { 1.0 } else { -1.0 } / FADE_FRAMES as f32).clamp(0.0, 1.0);
+        }
+        let [input, xpad] = self.sources;
+        let source = [0, 1].map(|c| live[c] * (1.0 - replaced) * input + (rolled[c] * replaced + sounds[c]) * xpad);
+        let isolated = self.isolate.process(source, Now { effect, knobs, quantize, beat, beats_per_frame });
+
         self.loudest *= 1.0 - (5.0 / self.rate) as f32;
-        if track.is_none() && added.is_none() && self.loudest <= CEILING { return None }
-        let replaced = self.replaced as f32;
-        let (track, sounds) = (track.unwrap_or(live), added.unwrap_or([0.0; 2]));
-        let mixed = [0, 1].map(|c| live[c] + (track[c] - live[c]) * replaced + sounds[c]);
-        if added.is_some() { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
+        if track.is_none() && added.is_none() && isolated.is_none() && self.loudest <= CEILING { return None }
+        let change = isolated.unwrap_or([0.0; 2]);
+        let mixed = [0, 1].map(|c| live[c] + (rolled[c] - live[c]) * replaced + sounds[c] + change[c]);
+        if added.is_some() || isolated.is_some() { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
         let gain = (CEILING / self.loudest.max(CEILING)).min(1.0);
         Some(mixed.map(|v| v * gain))
     }
+}
+
+fn peak(audio: &[[f32; 2]]) -> f32 {
+    audio.iter().flatten().fold(0.0, |a, v| a.max(v.abs()))
 }
 
 /// The audio at a position between two frames.
@@ -308,7 +348,7 @@ mod tests {
     const BEAT: usize = 24_000;
 
     fn settings() -> Settings {
-        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None }
+        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, isolate: None, knobs: [0.0; 3], sources: [true; 2] }
     }
 
     /// Sound 0 is one loud frame; the rest are silent.
@@ -399,6 +439,18 @@ mod tests {
     }
 
     #[test]
+    fn a_roll_held_from_silence_does_not_mute_the_music() {
+        let mut engine = engine();
+        run(&mut engine, 0, 12_800, |_| 0.0);
+        for beats in [0.125, 0.5] {
+            set(&engine, |s| s.roll = Some(Roll { beats, of: Rolled::Track }));
+            run(&mut engine, 12_800, 25_600, |_| 0.0);
+        }
+        let out = run(&mut engine, 38_400, 25_600, |_| 0.5);
+        assert!(out[1000..].iter().all(|v| (v - 0.5).abs() < 0.001));
+    }
+
+    #[test]
     fn track_rolls_do_not_click_at_any_pitch_or_change() {
         let mut engine = engine();
         let song = |i: usize| (i as f32 * 0.0132).sin() * 0.5;
@@ -447,6 +499,24 @@ mod tests {
         let out = run(&mut engine, 14_080, 3 * BEAT, |_| 0.5);
         let quiet = out.iter().filter(|v| **v < 0.4).count();
         assert!(quiet < 400, "{quiet} quiet frames");
+    }
+
+    #[test]
+    fn isolate_applies_to_the_chosen_sources_and_lets_go() {
+        // Whole waves in a quarter beat, so that the repeats join without a click.
+        let bass = |i: usize| (i as f32 / 750.0 * std::f32::consts::TAU).sin() * 0.3;
+        let loudest = |out: &[f32]| out.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        let mut engine = engine();
+        set(&engine, |s| { s.isolate = Some(Effect::Isolator); s.knobs = [-1.0, 0.0, 0.0] });
+        assert!(loudest(&run(&mut engine, 0, 12_800, bass)[6400..]) < 0.01);
+        // A Roll of the track belongs to the X-PAD.
+        set(&engine, |s| { s.sources = [false, true]; s.roll = Some(Roll { beats: 0.25, of: Rolled::Track }) });
+        assert!(loudest(&run(&mut engine, 12_800, 12_800, bass)[6400..]) < 0.01);
+        set(&engine, |s| s.roll = None);
+        assert!(loudest(&run(&mut engine, 25_600, 12_800, bass)[6400..]) > 0.25);
+        set(&engine, |s| s.isolate = None);
+        let out = run(&mut engine, 38_400, 2560, bass);
+        assert!(out[1280..].iter().enumerate().all(|(i, v)| *v == bass(39_680 + i)));
     }
 
     #[test]

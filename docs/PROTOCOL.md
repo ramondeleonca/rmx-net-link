@@ -37,12 +37,16 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 `controls`: the whole state of the Panel, sent on connecting and on each change by anyone.
 
-    {"type":"controls","level":0.8,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
-     "rolled":null,"zone":null,"nudge":0,"tapped":null,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"]}
+    {"type":"controls","level":0.5,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
+     "rolled":null,"zone":null,"nudge":0,"tapped":null,"isolate":null,"low":0,"mid":0,"high":0,
+     "fx_input":true,"fx_xpad":true,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"]}
 
 - `rolled`: the button whose sound the X-PAD rolls, 0 to 3, or `null` for the track.
 - `zone`: the zone that is rolling, 0 to 4 for 1/8, 1/4, 1/2, 1 and 2 beats, or `null`.
 - `tapped`: `{"tempo","time"}` of a tapped Grid that replaces Link's, with the time of one beat, or `null`.
+- `isolate`: the Isolate effect that is on: 0 isolator, 1 cut/add, 2 trans/roll, 3 gate/drive, or `null`.
+- `low`, `mid`, `high`: its knobs, -1 to 1. At 0 a band is left alone. Negative values are the first half of the name, such as cut, and positive ones the second.
+- `fx_input`, `fx_xpad`: whether effects apply to the track, and to what the X-PAD section plays, rolls of the track included.
 - `lost`: a device disconnected while touching the X-PAD, and its Roll goes on until someone sends `stop` or `keep`.
 - `names`: the four buttons of the current Bank. An empty name is an empty Slot.
 
@@ -60,7 +64,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 - `{"type":"hit","button":0}` plays a button and makes it the one the X-PAD rolls.
 - `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts. Touching the zone that Hold keeps going stops it.
-- `{"type":"set", ...}` sets one or more of `level` (0 to 1), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
+- `{"type":"set", ...}` sets one or more of `level` (0 to 1, normally 0.5), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `isolate`, `low`, `mid`, `high`, `fx_input`, `fx_xpad`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
 - `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link.
 - `{"type":"stop"}` ends the Roll. `{"type":"keep"}` keeps it and clears `lost`.
 
