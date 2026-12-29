@@ -84,6 +84,25 @@ button:disabled { cursor: default }
 .glow.red { --c: 255 62 48 }
 .glow.red, .glow.blue { background: rgb(var(--c) / calc(.25 + .75 * var(--amount))); box-shadow: inset 0 0 calc(12 * var(--u)) rgb(255 255 255 / calc(.15 + .5 * var(--amount))), 0 0 calc(26 * var(--u) * var(--amount)) rgb(var(--c)) }
 
+/* Release FX: a three-way switch and a lever that springs back. */
+.unit > .kind { background: none; border: 0; font-size: calc(8 * var(--u)); color: #8b8d90; display: grid; justify-items: center; align-content: end; gap: calc(5 * var(--u)); padding-bottom: calc(2 * var(--u)) }
+.kind::before { content: ''; width: 100%; height: calc(15 * var(--u)); border: solid #3a3b3e; border-width: 1px 0; background: linear-gradient(#77797c, #2a2b2d) 50% / calc(20 * var(--u)) calc(11 * var(--u)) no-repeat #060607; background-size: 0 0 }
+.kind[aria-pressed=true]::before { background-size: calc(20 * var(--u)) calc(11 * var(--u)) }
+.unit > .kind[aria-pressed=true] { color: #fff }
+.unit > .kind::after { inset: 0 }
+.lever { touch-action: none; cursor: grab; display: grid; grid-template-columns: calc(4 * var(--u)) 1fr; gap: calc(8 * var(--u)); border-radius: calc(5 * var(--u)) }
+.lever::after { content: ''; position: absolute; inset: calc(-6 * var(--u)) calc(-12 * var(--u)) calc(-24 * var(--u)) }
+.lever u { border-radius: 1px; background: #4a1512 }
+.lever[aria-pressed=true] u { background: #ff4a3a; box-shadow: 0 0 calc(10 * var(--u)) #ff3426 }
+.lever span { position: relative; border: 1px solid #2a2a2c; border-radius: calc(5 * var(--u)); background: #050505; box-shadow: inset 0 calc(3 * var(--u)) calc(6 * var(--u)) #000 }
+.lever i { position: absolute; left: 10%; width: 80%; top: calc(4 * var(--u)); height: calc(26 * var(--u)); translate: 0 calc(var(--depth) * 34 * var(--u)); transition: translate .08s ease-out; border: 1px solid #000; border-radius: calc(6 * var(--u)); background: linear-gradient(#0000 14%, #fff4 14% 18%, #0000 18%), linear-gradient(#4a4b4e, #1b1c1d 50%, #090909) }
+
+/* Overdub waits for the first sound. A dot marks each sound in the loop, hollow when muted. */
+.ready { animation: ready 1s steps(2, jump-none) infinite }
+@keyframes ready { to { filter: brightness(.45) } }
+.playing::before, .muted::before { content: ''; position: absolute; top: calc(3 * var(--u)); right: calc(3 * var(--u)); width: calc(8 * var(--u)); height: calc(8 * var(--u)); border-radius: 50%; border: calc(1.5 * var(--u)) solid #ff4a3a }
+.playing::before { background: #ff4a3a }
+
 /* Only the knob itself grows while it is held. */
 .knob { display: grid; grid-template-rows: calc(12 * var(--u)) 1fr calc(12 * var(--u)); justify-items: center; align-items: center; touch-action: none; cursor: ns-resize; text-transform: uppercase; line-height: 1 }
 .knob .label { font-size: calc(11 * var(--u)); white-space: nowrap }
@@ -134,4 +153,4 @@ dialog > * + * { margin-top: 12px }
 dialog img { width: min(240px, 50dvh); background: #fff; padding: 8px; border-radius: 6px }
 dialog b { user-select: text; -webkit-user-select: text }
 .pin { letter-spacing: .1em }
-@media (prefers-reduced-motion: reduce) { .dial, .slide i { transition: none } }
+@media (prefers-reduced-motion: reduce) { .dial, .slide i, .lever i { transition: none } .ready { animation: none } }

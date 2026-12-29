@@ -66,7 +66,8 @@ fn read(file: &Path) -> Result<Sound, hound::Error> {
     Ok(Sound {
         name: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
         rate: spec.sample_rate as f64,
-        audio: samples.chunks_exact(channels).map(|f| [f[0], *f.get(1).unwrap_or(&f[0])]).collect(),
+        // One broken sample would stay in the effects' filters for good.
+        audio: samples.iter().map(|v| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }).collect::<Vec<_>>().chunks_exact(channels).map(|f| [f[0], *f.get(1).unwrap_or(&f[0])]).collect(),
     })
 }
 

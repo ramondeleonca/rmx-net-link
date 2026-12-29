@@ -33,7 +33,7 @@ type Props = {
 /** Drag up or down from anywhere on it, relative to the current value. It snaps into its center,
  * and a double tap returns it to where it rests. */
 export function Knob({ name, value, min, max, step, format, onChange, style, bare, fromLeft }: Props) {
-  const drag = useRef<{ y: number; from: number; value: number; turned: boolean } | null>(null)
+  const drag = useRef<{ id: number; y: number; from: number; value: number; turned: boolean } | null>(null)
   const lastTap = useRef(-DOUBLE_TAP)
   const [held, setHeld] = useState<number | null>(null)
   const shown = held ?? value
@@ -57,19 +57,19 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
     event.currentTarget.setPointerCapture(event.pointerId)
     const again = event.timeStamp - lastTap.current < DOUBLE_TAP
     lastTap.current = event.timeStamp
-    drag.current = { y: event.clientY, from: fromLeft ? turn(again ? rest : value) : again ? 0 : unsnap(turn(value)), value, turned: false }
+    drag.current = { id: event.pointerId, y: event.clientY, from: fromLeft ? turn(again ? rest : value) : again ? 0 : unsnap(turn(value)), value, turned: false }
     setHeld(value)
     if (again) change(rest)
   }
   const move = (event: PointerEvent) => {
-    if (!drag.current) return
+    if (drag.current?.id !== event.pointerId) return
     const way = (drag.current.y - event.clientY) / PIXELS_FOR_FULL_RANGE
     // A resting finger trembles, and must not undo a double tap or push a value.
     const to = drag.current.from + way
     if (way) change(center + (fromLeft ? to : snap(to)) * (max - min))
   }
-  const up = () => {
-    if (!drag.current) return
+  const up = (event: PointerEvent) => {
+    if (drag.current?.id !== event.pointerId) return
     // Two turns in a row are not a double tap.
     if (drag.current.turned) lastTap.current = -DOUBLE_TAP
     drag.current = null

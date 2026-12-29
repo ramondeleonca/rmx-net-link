@@ -53,6 +53,10 @@ Four **Slots** that take over the four **Source** buttons together.
 Keeps the last **Roll** going after the finger lifts. On at the start.
 _Avoid_: Latch
 
+**Release**:
+A lever that replaces the sound with a brake, echo or spin while it is pulled, and leaves the clean track when let go.
+_Avoid_: Panic, reset
+
 **Overdub**:
 A fixed four-beat loop of **Hits** that can be added to, muted or deleted per **Source** while it plays.
 
@@ -77,4 +81,4 @@ A manual shift of the **Grid** earlier or later. It does not delay audio.
 Letting a device control the **Station**, by QR code or, without a camera, by PIN.
 
 **Lost Panel**:
-A **Panel** that disconnected while something was being held. The sound continues until the DJ decides on the computer.
+A **Panel** that disconnected while the **X-PAD** or the **Release** lever was being held. The sound continues until the DJ decides on the computer.
