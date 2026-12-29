@@ -1,4 +1,4 @@
-// The parts of the unit that nobody can touch yet: its body, and the sections still to come, with their lights off.
+// The unit's body: everything that is printed on it or never moves.
 // Everything is drawn on a sheet of 1000 by 440; the controls on top use the same units.
 
 const BANDS = [[150, 'LOW'], [310, 'MID'], [468, 'HI']] as const
@@ -13,7 +13,7 @@ const round = (radius: number, degrees: number) => {
 
 export function Body({ bank }: { bank: number }) {
   return (
-    <svg className="body" viewBox="0 0 1000 440" role="img" aria-label="Release FX is not built yet">
+    <svg className="body" viewBox="0 0 1000 440" aria-hidden="true">
       <defs>
         <linearGradient id="shell" x2="0" y2="1"><stop stopColor="#17181a" /><stop offset=".5" stopColor="#2c2d30" /><stop offset="1" stopColor="#0c0c0d" /></linearGradient>
         <linearGradient id="tray" x2="0" y2="1"><stop stopColor="#28292c" /><stop offset=".45" stopColor="#3b3c40" /><stop offset="1" stopColor="#2e2f32" /></linearGradient>
@@ -59,10 +59,7 @@ export function Body({ bank }: { bank: number }) {
         <text x={WHEEL.x} y={WHEEL.y - 73} fontSize="9">BUILD UP</text>
         <text x={WHEEL.x} y={WHEEL.y + 81} fontSize="9">BREAK DOWN</text>
         <text x="948" y="106">RELEASE FX</text>
-        <rect x="926" y="113" width="44" height="17" rx="3" fill="#0b0b0c" stroke="#333" /><rect x="941" y="115" width="14" height="13" rx="2" fill="url(#skirt)" stroke="#000" />
-        <text x="948" y="141" fontSize="7">BRAKE  ECHO  SPIN</text>
-        <rect x="917" y="156" width="4" height="66" rx="1" fill="#4a1512" />
-        <rect x="929" y="156" width="46" height="66" rx="5" fill="#050505" stroke="#2a2a2c" /><rect x="934" y="176" width="36" height="26" rx="6" fill="url(#skirt)" stroke="#000" /><path d="M938 180H966" stroke="#fff" opacity=".25" />
+        <rect x="929" y="156" width="46" height="66" rx="5" fill="#050505" stroke="#2a2a2c" />
         <text x="978" y="288" fontSize="10" textAnchor="end">REMIX STATION</text>
         <text x="978" y="304" fontSize="14" textAnchor="end" fontWeight="600">rmx-net-link</text>
         <path d="M644 377H656L665 362M881 377H869L860 362" fill="none" stroke="#aaa" />

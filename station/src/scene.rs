@@ -169,7 +169,7 @@ fn add(a: Frame, b: Frame, gain: f32) -> Frame {
     [0, 1].map(|c| a[c] + b[c] * gain)
 }
 
-fn blend(a: Frame, b: Frame, part: f32) -> Frame {
+pub fn blend(a: Frame, b: Frame, part: f32) -> Frame {
     [0, 1].map(|c| a[c] + (b[c] - a[c]) * part)
 }
 
@@ -190,7 +190,7 @@ fn spiral(knob: f32) -> f64 {
 }
 
 /// One long delay. A new length fades in, instead of jumping.
-struct Delay {
+pub struct Delay {
     line: Vec<Frame>,
     end: usize,
     delay: usize,
@@ -201,12 +201,12 @@ struct Delay {
 }
 
 impl Delay {
-    fn new(longest: usize, rate: f64) -> Self {
+    pub fn new(longest: usize, rate: f64) -> Self {
         Self { line: vec![[0.0; 2]; longest], end: 0, delay: 1, next: 1, faded: 1.0, fade: (1.0 / (0.02 * rate)) as f32 }
     }
 
     /// Returns what was recorded `delay` frames ago, and records what `record` makes of it.
-    fn process(&mut self, delay: f64, record: impl FnOnce(Frame) -> Frame) -> Frame {
+    pub fn process(&mut self, delay: f64, record: impl FnOnce(Frame) -> Frame) -> Frame {
         let length = self.line.len();
         let wanted = (delay.round() as usize).clamp(1, length - 1);
         if self.faded >= 1.0 {

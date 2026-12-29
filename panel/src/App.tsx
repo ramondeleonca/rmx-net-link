@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { Body, SLICE, WHEEL } from './Body'
 import { Knob } from './Knob'
 import { gridBeat, meters, send, set, useStation, type Controls, type Station } from './station'
@@ -19,6 +19,10 @@ const SCENES = [
   ['BPF echo', 'Echo', 'Pulse'], ['Echo', 'Echo', 'Filter'], ['Noise', 'Volume', 'Pulse'], ['Spiral up', 'Echo', 'Pitch up'], ['Reverb up', 'Length', 'Low cut'],
   ['HPF echo', 'Echo', 'Pulse'], ['LPF echo', 'Echo', 'Pulse'], ['Crush echo', 'Echo', 'Pulse'], ['Spiral down', 'Echo', 'Pitch down'], ['Reverb down', 'Length', 'High cut'],
 ] as const
+const RELEASES = ['Brake', 'Echo', 'Spin']
+/** How far the lever travels, and the first part that does nothing, in the units of Body.tsx. */
+const TRAVEL = 34
+const SLACK = 4
 const ECHOES = ['1/8', '1/4', '1/2', '3/4', '1/1']
 
 const hertz = (from: number, to: number, value: number) => {
@@ -76,6 +80,9 @@ const at = (x: number, y: number, width: number, height: number) =>
 const hit = (button: number) => send({ type: 'hit', button })
 const pad = (zone: number | null) => send({ type: 'pad', zone })
 
+/** A button that also changes what the four sound buttons do while it is held, as on the hardware. */
+type Held = { name: 'delete' | 'mute'; used: boolean } | null
+
 /** Acts on touch, because browsers send no click for a second finger while the first one plays. */
 function Press({ act, ...rest }: { act: () => void } & Omit<ComponentProps<'button'>, 'onClick' | 'onPointerDown' | 'onKeyDown'>) {
   return (
@@ -97,7 +104,28 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
   const { link, insert, pairing } = station
   const [pairingOpen, setPairingOpen] = useState(false)
   const [choosingBank, setChoosingBank] = useState(false)
-  useKeyboard()
+  // While Overdub runs, Overdub and Hold act on lifting, unless a sound button was pressed meanwhile.
+  const held = useRef<Held>(null)
+  const holding = (name: 'delete' | 'mute', act: () => void, lift = act) => ({
+    onPointerDown: (event: PointerEvent) => {
+      if (!controls.overdub) return act()
+      event.currentTarget.setPointerCapture(event.pointerId)
+      held.current = { name, used: false }
+    },
+    onPointerUp: () => {
+      if (held.current?.name !== name) return
+      if (!held.current.used) lift()
+      held.current = null
+    },
+    onPointerCancel: () => { held.current = null },
+    onClick: (event: MouseEvent) => event.detail === 0 && act(),
+  })
+  const press = (button: number) => {
+    if (!held.current) return hit(button)
+    held.current.used = true
+    send({ type: held.current.name, button })
+  }
+  useKeyboard(press)
   const chooseBank = (bank: number) => (set({ bank }), setChoosingBank(false))
   const { nudge } = controls
   return (
@@ -156,23 +184,29 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
           : <>
             <Press className="led green" style={at(116, 262, 66, 42)} aria-pressed={controls.rolled === null} act={() => set({ rolled: null })}>Roll</Press>
             {controls.names.map((name, button) => (
-              <Press key={button} className="led green hit" style={at(190 + 74 * button, 262, 66, 42)} aria-pressed={controls.rolled === button}
-                disabled={!name} act={() => hit(button)}><span>{name || 'Empty'}</span></Press>
+              <Press key={button} className={`led green hit ${controls.loop[button] ?? ''}`} style={at(190 + 74 * button, 262, 66, 42)} aria-pressed={controls.rolled === button}
+                aria-description={controls.loop[button] ? `In the loop, ${controls.loop[button]}` : undefined} disabled={!name} act={() => press(button)}><span>{name || 'Empty'}</span></Press>
             ))}
           </>}
-        <button className="led green" style={at(506, 262, 50, 42)} aria-label="Overdub, not built yet" disabled />
+        <button className={`led green${controls.overdub && !controls.loop.some(Boolean) ? ' ready' : ''}`} style={at(506, 262, 50, 42)} aria-label="Overdub"
+          aria-pressed={controls.overdub} {...holding('delete', () => set({ overdub: !controls.overdub }), () => set({ overdub: false }))} />
 
         <Knob name="Level" value={controls.level} min={0} max={1} step={0.01} style={at(30, 312, 64, 106)}
           format={value => `${Math.round(value * 100)}%`} onChange={level => set({ level })} />
         <Knob name="Pitch" value={controls.pitch} min={-12} max={12} step={1} style={at(118, 312, 64, 106)}
           format={value => `${value > 0 ? '+' : ''}${value}`} onChange={pitch => set({ pitch })} />
         <Strip zone={controls.zone} rolls={controls.rolled === null ? 'the track' : controls.names[controls.rolled]} />
-        <Press className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} act={() => set({ hold: !controls.hold })}>Hold</Press>
+        <button className="hold" style={at(503, 342, 56, 56)} aria-pressed={controls.hold} {...holding('mute', () => set({ hold: !controls.hold }))}>Hold</button>
+
+        {RELEASES.map((name, i) => (
+          <Press key={name} className="kind" style={at(909 + 26 * i, 112, 26, 36)} aria-pressed={controls.release_fx === i} act={() => set({ release_fx: i })}>{name}</Press>
+        ))}
+        <Lever depth={controls.release} name={RELEASES[controls.release_fx]} />
       </div>
       {controls.lost && (
         <div className="lost" role="alert">
-          <span>A device disconnected during a roll. It is still playing.</span>
-          <Press act={() => send({ type: 'stop' })}>Stop the roll</Press>
+          <span>A device disconnected while holding {controls.release ? 'the Release lever' : 'a roll'}. It is still on.</span>
+          <Press act={() => send({ type: 'stop' })}>Stop it</Press>
           <Press act={() => send({ type: 'keep' })}>Keep it</Press>
         </div>
       )}
@@ -203,6 +237,42 @@ function Wheel({ controls }: { controls: Controls }) {
       <Knob bare fromLeft name="Scene amount" value={amount} min={0} max={1} step={0.01} style={at(WHEEL.x - 44, WHEEL.y - 44, 88, 88)}
         format={value => (value ? `${Math.round(value * 100)}%` : 'Off')} onChange={amount => set({ amount })} />
     </>
+  )
+}
+
+/** Springs back when the finger lifts, and the Station then leaves nothing but the clean track. */
+function Lever({ depth, name }: { depth: number; name: string }) {
+  const from = useRef<{ id: number; y: number } | null>(null)
+  const sent = useRef(0)
+  const pull = (depth: number) => { if (depth !== sent.current) send({ type: 'release', depth: (sent.current = depth) }) }
+  const letGo = () => {
+    from.current = null
+    // Also ends a pull that a lost device left behind.
+    if (sent.current || depth) sent.current = 0, send({ type: 'release', depth: 0 })
+  }
+  // The lever can go away under a finger, for example when the connection drops.
+  useEffect(() => () => pull(0), [])
+  return (
+    <div className="lever" style={{ ...at(916, 156, 66, 70), '--depth': depth } as CSSProperties} role="button" tabIndex={0} aria-pressed={depth > 0}
+      aria-label={`Release, ${name}. Hold Space.`}
+      onPointerDown={event => {
+        if (from.current) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        from.current = { id: event.pointerId, y: event.clientY }
+      }}
+      onPointerMove={event => {
+        if (from.current?.id !== event.pointerId) return
+        const way = (event.clientY - from.current.y) / (event.currentTarget.clientHeight / 70) - SLACK
+        // Once pulled, it stays pulled until the finger lifts.
+        if (way > 0 || sent.current) pull(Math.round(Math.min(1, Math.max(0.01, way / TRAVEL)) * 100) / 100)
+      }}
+      onPointerUp={event => from.current?.id === event.pointerId && letGo()}
+      onPointerCancel={event => from.current?.id === event.pointerId && letGo()}
+      onKeyDown={event => event.key === ' ' && !event.repeat && pull(1)}
+      onKeyUp={event => event.key === ' ' && letGo()}
+      onBlur={() => sent.current && letGo()}>
+      <u /><span><i /></span>
+    </div>
   )
 }
 
@@ -310,13 +380,13 @@ function Tempo({ tempo }: { tempo?: number }) {
 }
 
 /** Q W E R play the buttons and 1 to 5 the X-PAD, for playing on the computer. */
-function useKeyboard() {
+function useKeyboard(press: (button: number) => void) {
   useEffect(() => {
     let held: string | null = null
     const down = (event: KeyboardEvent) => {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLSelectElement) return
       const button = HIT_KEYS.indexOf(event.key)
-      if (button >= 0) hit(button)
+      if (button >= 0) press(button)
       const zone = '12345'.indexOf(event.key)
       if (zone >= 0) pad(zone), (held = event.key)
     }

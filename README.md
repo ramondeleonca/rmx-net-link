@@ -2,7 +2,7 @@
 
 A remix station in the style of the RMX-1000, played from your phone. It runs on the DJ's computer, sits between Rekordbox and the controller's sound card, and follows Ableton Link.
 
-It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or of the playing track, on the beat. The Isolate section works too: isolator, cut/add, trans/roll and gate/drive, with a knob each for low, mid and high. So does the Scene section, with ten effects for build-ups and break-downs.
+It plays the X-PAD section: drum hits, your own samples, and rolls of a sound or of the playing track, on the beat. The Isolate section works too: isolator, cut/add, trans/roll and gate/drive, with a knob each for low, mid and high. So does the Scene section, with ten effects for build-ups and break-downs, and the Release lever: vinyl brake, echo and back spin.
 
 ## Play
 
@@ -16,6 +16,10 @@ Tap a sound to play it and to choose what the X-PAD rolls. "Roll" makes it roll 
 Light one of the four Isolate buttons, then turn a knob left or right of its center. Input and X-PAD choose what the effects apply to: the track, and what the X-PAD section plays. Every knob but the wheel snaps into its center, and a double tap returns it there. Level's center is the normal level.
 
 For a Scene effect, light a button on the wheel, then turn the knob in the middle: fully left is off, fully right is the most. The two knobs below the wheel shape the effect, and their names say what they do for the one that is lit.
+
+To get out of it all, pull the Release lever down and let go. While it is pulled, only the brake, echo or spin is heard, and pulling further ends it sooner. Letting go brings the clean track back, with every effect, Roll and Overdub loop off.
+
+Overdub loops four beats of your drum hits. Press it, then play: each hit comes back every four beats, and a dot marks the sounds in the loop. While holding Overdub, press a sound to delete it from the loop. While holding Hold, press one to mute it or bring it back. Press Overdub again to end the loop and delete it.
 
 Your own drums go in `~/Music/rmx-net-link/drums`: WAV files with kick, snare, clap or hat in their names replace the built-in ones. More samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them. Ctrl-C stops it.
 

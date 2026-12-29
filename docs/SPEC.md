@@ -8,16 +8,18 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 ## Version 1
 
-Playable now on macOS: everything below except OVERDUB, the Station's own window (its page opens in a browser), the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
+Playable now on macOS: everything below except the Station's own window (its page opens in a browser), the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
 
 - **Insert** on macOS and Windows. With nothing playing from us, the Master passes through unchanged. A limiter acts only while we add sound.
 - **Cue**: Matched by default; a setting leaves it undelayed.
 - **X-PAD section**: kick, snare, clap, hi-hat, samples, Rolls of Sources and of the track, HOLD, OVERDUB, PITCH, LEVEL, QUANTIZE, NUDGE, TAP.
 - **Hits** are immediate. A setting makes them follow QUANTIZE.
 - **Samples** come from Bank folders on the computer. A `drums` folder replaces the built-in drums. No upload.
-- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. It looks like the hardware, drawn by us, without Pioneer's name or logo. Release FX is shown with its lights off.
+- **Panel**: the whole RMX-1000 arrangement, landscape, on phone and tablet. It looks like the hardware, drawn by us, without Pioneer's name or logo.
 - **Isolate FX**: isolator, cut/add, trans/roll and gate/drive, per band, on the track, the X-PAD section or both. Trans/roll follows QUANTIZE.
 - **Scene FX**: ten effects, one at a time, after Isolate FX and on the same sources. The wheel sets the amount, and at its left end the sound passes unchanged. Echoes follow the Grid's tempo.
+- **Release FX**: vinyl brake, echo and back spin on a lever that springs back. While pulled, only the effect is heard, whatever the FX sources are, and pulling further ends it sooner. Letting go leaves the clean track: every other effect, the Roll and Overdub are off.
+- **Overdub**: Hits repeat every four beats on the Grid, as they were played. Overdub or Hold, held while a sound button is pressed, deletes or mutes that sound. A sound card that reconnects starts without the loop or a Roll.
 - **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All but the Scene wheel rest at their center and snap into it. The wheel rests at its left end. A double tap returns a knob to where it rests. Only the knob itself grows while in use.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.
@@ -27,7 +29,6 @@ Playable now on macOS: everything below except OVERDUB, the Station's own window
 ## Later, as GitHub issues
 
 - MIDI input, in the web Panel and in the Station
-- Release FX: vinyl brake, echo, back spin
 
 ## Setup the DJ must do
 

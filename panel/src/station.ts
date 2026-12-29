@@ -20,10 +20,14 @@ export type Controls = {
   amount: number
   sub1: number
   sub2: number
+  release_fx: number
+  release: number
+  overdub: boolean
   fx_input: boolean
   fx_xpad: boolean
   lost: boolean
   names: string[]
+  loop: ('playing' | 'muted' | null)[]
 }
 type Link = { tempo: number; beat: number; time: number; peers: number }
 type Insert = { running: boolean; waiting: string | null }

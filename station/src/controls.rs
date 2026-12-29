@@ -1,10 +1,11 @@
 //! The state of the Panel. The Station owns it, so that every Panel shows the same.
 
 use crate::{
-    engine::{Roll, Rolled, Settings, ZONES},
+    engine::{Looped, Roll, Rolled, Settings, ZONES},
     isolate::EFFECTS,
+    release::RELEASES,
     scene::SCENES,
-    sounds::{BANKS, BUTTONS},
+    sounds::{BANKS, BUTTONS, SOUNDS},
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -55,15 +56,26 @@ pub struct Controls {
     /// The Scene section's two knobs, -1 to 1.
     pub sub1: f64,
     pub sub2: f64,
+    /// What the Release lever does, in the order of `RELEASES`.
+    pub release_fx: usize,
+    /// How far the lever is pulled, 0 to 1.
+    pub release: f64,
+    pub overdub: bool,
     /// Whether effects apply to the track.
     pub fx_input: bool,
     /// Whether effects apply to what the X-PAD section plays.
     pub fx_xpad: bool,
-    /// A Panel disappeared while its finger was on the X-PAD, and the Roll goes on.
+    /// A Panel disappeared while its finger was on the X-PAD or the lever, and the sound goes on.
     pub lost: bool,
     /// The Panel whose finger is on the X-PAD.
     #[serde(skip)]
     touched: Option<u64>,
+    /// The Panel whose finger is on the lever.
+    #[serde(skip)]
+    pulled: Option<u64>,
+    /// What the Overdub loop holds.
+    #[serde(skip)]
+    looped: [Looped; SOUNDS],
     #[serde(skip)]
     taps: Vec<i64>,
 }
@@ -71,8 +83,8 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, scene: None, amount: 0.0, sub1: 0.0, sub2: 0.0, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
-            zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, taps: vec![],
+            level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, scene: None, amount: 0.0, sub1: 0.0, sub2: 0.0, release_fx: 0, release: 0.0, overdub: false, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
+            zone: None, nudge: 0.0, tapped: None, lost: false, touched: None, pulled: None, looped: [Looped::No; SOUNDS], taps: vec![],
         }
     }
 }
@@ -84,7 +96,22 @@ impl Controls {
             Some("hit") => {
                 let button = index(&message["button"], BUTTONS)?;
                 self.rolled = Some(button);
-                return Ok(Some(self.sound(button)));
+                let sound = self.sound(button);
+                if self.overdub && self.looped[sound] == Looped::No { self.looped[sound] = Looped::Playing }
+                return Ok(Some(sound));
+            }
+            Some("mute") => {
+                let sound = self.sound(index(&message["button"], BUTTONS)?);
+                self.looped[sound] = match self.looped[sound] {
+                    Looped::No => Looped::No,
+                    Looped::Playing => Looped::Muted,
+                    Looped::Muted => Looped::Playing,
+                };
+            }
+            Some("delete") => self.looped[self.sound(index(&message["button"], BUTTONS)?)] = Looped::No,
+            Some("release") => {
+                let depth = message["depth"].as_f64().ok_or("depth must be a number")?.clamp(0.0, 1.0);
+                if depth > 0.0 { (self.release, self.pulled, self.lost) = (depth, Some(panel), false) } else { self.let_go() }
             }
             Some("pad") => {
                 let zone = optional_index(&message["zone"], ZONES.len())?;
@@ -92,9 +119,13 @@ impl Controls {
                 let held = self.hold && self.touched.is_none() && zone == self.zone;
                 self.touched = zone.map(|_| panel);
                 if held { self.zone = None } else if zone.is_some() || !self.hold { self.zone = zone }
-                self.lost = false;
+                // It may be the lever that was lost.
+                self.lost &= self.release > 0.0;
             }
-            Some("stop") => (self.zone, self.touched, self.lost) = (None, None, false),
+            Some("stop") => {
+                (self.zone, self.touched, self.lost) = (None, None, false);
+                self.let_go();
+            }
             Some("keep") => self.lost = false,
             Some("tap") => self.tap(now),
             Some("set") => {
@@ -124,6 +155,11 @@ impl Controls {
             "amount" => self.amount = number(0.0, 1.0)?,
             "sub1" => self.sub1 = number(-1.0, 1.0)?,
             "sub2" => self.sub2 = number(-1.0, 1.0)?,
+            "release_fx" => self.release_fx = index(value, RELEASES.len())?,
+            "overdub" => {
+                self.overdub = switch()?;
+                if !self.overdub { self.looped = [Looped::No; SOUNDS] }
+            }
             "fx_input" => self.fx_input = switch()?,
             "fx_xpad" => self.fx_xpad = switch()?,
             "nudge" => self.nudge = number(-100.0, 100.0)?,
@@ -131,7 +167,7 @@ impl Controls {
             "quantize_hits" => self.quantize_hits = switch()?,
             "hold" => {
                 self.hold = switch()?;
-                if !self.hold && self.touched.is_none() { self.zone = None }
+                if !self.hold && self.touched.is_none() { self.end_roll() }
             }
             "bank" => self.bank = index(value, BANKS + 1)?,
             "rolled" => self.rolled = optional_index(value, BUTTONS)?,
@@ -139,6 +175,46 @@ impl Controls {
             _ => return Err(format!("cannot set {name}")),
         }
         Ok(())
+    }
+
+    /// The lever springs back, and leaves nothing but the clean track.
+    fn let_go(&mut self) {
+        self.pulled = None;
+        if self.release == 0.0 { return }
+        (self.release, self.isolate, self.scene) = (0.0, None, None);
+        (self.zone, self.touched, self.lost) = (None, None, false);
+        self.end_overdub();
+    }
+
+    fn end_roll(&mut self) {
+        self.zone = None;
+        // It may be the lever that was lost.
+        self.lost &= self.release > 0.0;
+    }
+
+    /// The engine started over, and has neither the loop nor the music that a Roll would repeat.
+    pub fn sound_restarted(&mut self) {
+        self.end_roll();
+        self.end_overdub();
+    }
+
+    /// Ends Overdub and deletes its loop.
+    fn end_overdub(&mut self) {
+        (self.overdub, self.looped) = (false, [Looped::No; SOUNDS]);
+    }
+
+    /// What the loop holds for the buttons of the current Bank.
+    pub fn loop_names(&self) -> [Option<&'static str>; BUTTONS] {
+        std::array::from_fn(|button| match self.looped[self.sound(button)] {
+            Looped::No => None,
+            Looped::Playing => Some("playing"),
+            Looped::Muted => Some("muted"),
+        })
+    }
+
+    /// Whether this Panel's finger is on something that ends when it lifts.
+    pub fn is_held_by(&self, panel: u64) -> bool {
+        self.touched == Some(panel) || self.pulled == Some(panel)
     }
 
     fn tap(&mut self, now: i64) {
@@ -154,10 +230,12 @@ impl Controls {
 
     /// A Panel is gone. The sound goes on until the DJ decides.
     pub fn lose_panel(&mut self, panel: u64) {
-        // Another Panel may have taken over the X-PAD since.
-        if self.touched != Some(panel) { return }
-        self.touched = None;
-        self.lost = self.zone.is_some() && !self.hold;
+        // Another Panel may have taken over since.
+        if self.touched == Some(panel) {
+            self.touched = None;
+            self.lost |= self.zone.is_some() && !self.hold;
+        }
+        if self.pulled == Some(panel) { (self.pulled, self.lost) = (None, true) }
     }
 
     fn sound(&self, button: usize) -> usize {
@@ -172,6 +250,9 @@ impl Controls {
             scene: self.scene.map(|scene| SCENES[scene]),
             amount: self.amount as f32,
             subs: [self.sub1, self.sub2].map(|knob| knob as f32),
+            release: RELEASES[self.release_fx],
+            pulled: self.release,
+            looped: self.overdub.then_some(self.looped),
             sources: [self.fx_input, self.fx_xpad],
             pitch: self.pitch,
             quantize: self.quantize,
@@ -229,6 +310,48 @@ mod tests {
         assert!(!controls.lost && controls.zone == Some(1));
         controls.follow(&json!({"type": "stop"}), 1, 0).unwrap();
         assert_eq!(controls.zone, None);
+    }
+
+    #[test]
+    fn letting_go_of_the_lever_leaves_the_clean_track() {
+        let pull = |depth: f64| json!({"type": "release", "depth": depth});
+        let effects = json!({"type": "set", "isolate": 1, "scene": 2, "amount": 0.7, "overdub": true});
+        let mut controls = after(&[effects, json!({"type": "hit", "button": 0}), json!({"type": "pad", "zone": 1}), pull(0.4)]);
+        assert!(controls.settings().pulled == 0.4 && controls.scene == Some(2) && controls.is_held_by(1));
+        // A lost lever stays pulled until someone decides.
+        controls.lose_panel(1);
+        assert!(controls.lost && controls.release == 0.4);
+        controls.follow(&json!({"type": "stop"}), 2, 0).unwrap();
+        let clean = Controls { rolled: Some(0), amount: 0.7, ..Controls::default() };
+        assert_eq!(controls, clean);
+        // A lever that was at rest changes nothing.
+        controls.follow(&json!({"type": "set", "scene": 1}), 1, 0).unwrap();
+        controls.follow(&pull(0.0), 1, 0).unwrap();
+        assert_eq!(controls.scene, Some(1));
+    }
+
+    #[test]
+    fn overdub_keeps_track_of_each_sound() {
+        let on = |on: bool| json!({"type": "set", "overdub": on});
+        let to = |what: &str, button: usize| json!({"type": what, "button": button});
+        assert_eq!(after(&[to("hit", 0), on(true), to("mute", 1)]).loop_names(), [None; 4]);
+        let mut controls = after(&[on(true), to("hit", 0), to("hit", 1), to("hit", 2), to("mute", 1), to("delete", 2)]);
+        assert_eq!(controls.loop_names(), [Some("playing"), Some("muted"), None, None]);
+        controls.follow(&json!({"type": "set", "bank": 1}), 1, 0).unwrap();
+        assert_eq!(controls.loop_names(), [None; 4]);
+        for message in [on(false), on(true), json!({"type": "set", "bank": 0})] { controls.follow(&message, 1, 0).unwrap(); }
+        assert_eq!(controls.loop_names(), [None; 4]);
+    }
+
+    #[test]
+    fn a_roll_that_ended_is_not_lost() {
+        for end in [|c: &mut Controls| for hold in [true, false] { c.set("hold", &json!(hold)).unwrap() }, Controls::sound_restarted] {
+            let mut controls = after(&[json!({"type": "set", "hold": false}), json!({"type": "pad", "zone": 1})]);
+            controls.lose_panel(1);
+            assert!(controls.lost);
+            end(&mut controls);
+            assert!(!controls.lost && controls.zone.is_none());
+        }
     }
 
     #[test]

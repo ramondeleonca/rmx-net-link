@@ -2,7 +2,7 @@
 //! can be tested without a sound card. `Engine::process` runs on the audio thread: it must not
 //! wait, allocate or print.
 
-use crate::{isolate::{Effect, Isolate, Now}, scene::{self, Scene, SceneFx}, sounds::{SOUNDS, Sound}};
+use crate::{isolate::{Effect, Isolate, Now}, release::{Release, ReleaseFx}, scene::{self, Scene, SceneFx}, sounds::{SOUNDS, Sound}};
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}},
 };
@@ -21,6 +21,17 @@ const CEILING: f32 = 0.98;
 const SILENCE: f32 = 0.001;
 /// Hits that follow Quantize wait for the next quarter of a beat.
 const HIT_STEPS_PER_BEAT: f64 = 4.0;
+/// The length of the Overdub loop, and how many Hits it holds.
+const LOOP_BEATS: f64 = 4.0;
+const LOOP_HITS: usize = 256;
+
+/// What the Overdub loop does with one sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Looped {
+    No,
+    Playing,
+    Muted,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rolled {
@@ -46,6 +57,8 @@ pub struct Settings {
     /// A tapped Grid that replaces Link's: its tempo and the time of one of its beats.
     pub tapped: Option<(f64, i64)>,
     pub roll: Option<Roll>,
+    /// The Overdub loop, or none while Overdub is off.
+    pub looped: Option<[Looped; SOUNDS]>,
     pub isolate: Option<Effect>,
     /// The Isolate knobs for low, mid and high, -1 to 1.
     pub knobs: [f32; 3],
@@ -54,6 +67,9 @@ pub struct Settings {
     pub amount: f32,
     /// The Scene section's two knobs, -1 to 1.
     pub subs: [f32; 2],
+    pub release: Release,
+    /// How far the Release lever is pulled, 0 to 1.
+    pub pulled: f64,
     /// Whether effects apply to the track, and to what the X-PAD section plays.
     pub sources: [bool; 2],
 }
@@ -186,9 +202,12 @@ pub struct Engine {
     hit_step: f64,
     /// The beat of the next repeat, while a Sound is rolled.
     next_repeat: f64,
+    /// The Overdub loop: each sound with the beat of its next Hit.
+    loop_hits: Vec<(usize, f64)>,
     roller: Roller,
     isolate: Isolate,
     scene: SceneFx,
+    release: ReleaseFx,
     /// The FX sources, without the jumps of their switches.
     sources: [f32; 2],
     loudest: f32,
@@ -201,8 +220,9 @@ impl Engine {
         let longest = (ZONES[4] * 60.0 / SLOWEST_TEMPO * rate) as usize + 2;
         Self {
             shared, sounds, settings, rate,
-            voices: [None; VOICES], waiting_hits: [false; SOUNDS], hit_step: 0.0, next_repeat: 0.0,
-            roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), scene: SceneFx::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
+            voices: [None; VOICES], waiting_hits: [false; SOUNDS], hit_step: 0.0, next_repeat: 0.0, loop_hits: Vec::with_capacity(LOOP_HITS),
+            roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), scene: SceneFx::new(rate, SLOWEST_TEMPO),
+            release: ReleaseFx::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
         }
     }
 
@@ -219,10 +239,16 @@ impl Engine {
         let beat = beat - settings.nudge * tempo / 60e6;
         let beats_per_frame = tempo / 60.0 / self.rate;
 
+        if self.settings.pulled > 0.0 && settings.pulled == 0.0 {
+            // Letting go of the lever leaves nothing but the clean track.
+            for voice in self.voices.iter_mut().flatten() { voice.ending = voice.ending.min(FADE_FRAMES) }
+            self.waiting_hits = [false; SOUNDS];
+        }
+        self.change_loop(settings, beat);
         self.change_roll(settings, beat, beats_per_frame);
         for sound in 0..SOUNDS {
             if self.shared.hits[sound].swap(0, Relaxed) > 0 {
-                if settings.quantize && settings.quantize_hits { self.waiting_hits[sound] = true } else { self.play(sound) }
+                if settings.quantize && settings.quantize_hits { self.waiting_hits[sound] = true } else { self.hit(sound, beat) }
             }
         }
 
@@ -242,6 +268,20 @@ impl Engine {
         }
         // The bits of positive floats sort like the floats.
         for (shared, peak) in self.shared.peaks.iter().zip(peaks) { shared.fetch_max(peak.to_bits(), Relaxed); }
+    }
+
+    fn change_loop(&mut self, settings: Settings, beat: f64) {
+        let Some(looped) = settings.looped else { return self.loop_hits.clear() };
+        if let Some(before) = self.settings.looped {
+            for sound in (0..SOUNDS).filter(|s| before[*s] != Looped::No && looped[*s] == Looped::No) {
+                self.loop_hits.retain(|(s, _)| *s != sound);
+                self.waiting_hits[sound] = false;
+            }
+        }
+        for (_, next) in &mut self.loop_hits {
+            // The Grid jumped. A Nudge moves it less than this.
+            if *next < beat - 0.5 || *next > beat + LOOP_BEATS + 0.5 { *next = beat + (*next - beat).rem_euclid(LOOP_BEATS) }
+        }
     }
 
     fn change_roll(&mut self, settings: Settings, beat: f64, beats_per_frame: f64) {
@@ -271,13 +311,25 @@ impl Engine {
             self.play(sound);
             self.next_repeat += beats;
         }
+        for i in 0..self.loop_hits.len() {
+            let (sound, next) = self.loop_hits[i];
+            if beat < next { continue }
+            self.loop_hits[i].1 += LOOP_BEATS;
+            if self.settings.looped.is_some_and(|looped| looped[sound] != Looped::Muted) { self.play(sound) }
+        }
         let step = (beat * HIT_STEPS_PER_BEAT).floor();
         if step != self.hit_step {
             self.hit_step = step;
             for sound in 0..SOUNDS {
-                if std::mem::take(&mut self.waiting_hits[sound]) { self.play(sound) }
+                if std::mem::take(&mut self.waiting_hits[sound]) { self.hit(sound, beat) }
             }
         }
+    }
+
+    /// Plays a sound for the DJ, and again in every round of the Overdub loop.
+    fn hit(&mut self, sound: usize, beat: f64) {
+        self.play(sound);
+        if self.settings.looped.is_some() && self.loop_hits.len() < LOOP_HITS { self.loop_hits.push((sound, beat + LOOP_BEATS)) }
     }
 
     /// A Source cuts itself off, like one drum struck again.
@@ -315,7 +367,7 @@ impl Engine {
     fn mix(&mut self, live: [f32; 2], track: Option<[f32; 2]>, added: Option<[f32; 2]>, beat: f64, beats_per_frame: f64) -> Option<[f32; 2]> {
         let replaced = self.roller.replaced as f32;
         let (rolled, sounds) = (track.unwrap_or(live), added.unwrap_or([0.0; 2]));
-        let Settings { isolate: effect, knobs, sources, quantize, scene, amount, subs, .. } = self.settings;
+        let Settings { isolate: effect, knobs, sources, quantize, scene, amount, subs, release, pulled, .. } = self.settings;
         for (now, wanted) in self.sources.iter_mut().zip(sources) {
             *now = (*now + if wanted { 1.0 } else { -1.0 } / FADE_FRAMES as f32).clamp(0.0, 1.0);
         }
@@ -326,13 +378,17 @@ impl Engine {
         let isolate = isolated.unwrap_or([0.0; 2]);
         let source = [0, 1].map(|c| source[c] + isolate[c]);
         let changed = self.scene.process(source, scene::Now { scene, amount, subs, beat, beats_per_frame });
-        let effects = isolated.is_some() || changed.is_some();
+        let scene = changed.unwrap_or([0.0; 2]);
+        let mixed = [0, 1].map(|c| live[c] + (rolled[c] - live[c]) * replaced + sounds[c] + isolate[c] + scene[c]);
+        // The lever is the way out, so it takes everything, whatever the FX sources are.
+        let released = self.release.process(mixed, release, pulled, beats_per_frame);
+        let effects = isolated.is_some() || changed.is_some() || released.is_some();
 
         self.loudest *= 1.0 - (5.0 / self.rate) as f32;
         if track.is_none() && added.is_none() && !effects && self.loudest <= CEILING { return None }
-        let scene = changed.unwrap_or([0.0; 2]);
-        let mixed = [0, 1].map(|c| live[c] + (rolled[c] - live[c]) * replaced + sounds[c] + isolate[c] + scene[c]);
-        if added.is_some() || effects { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
+        let release = released.unwrap_or([0.0; 2]);
+        let mixed = [0, 1].map(|c| mixed[c] + release[c]);
+        if track.is_some() || added.is_some() || effects { self.loudest = self.loudest.max(mixed[0].abs()).max(mixed[1].abs()) }
         let gain = (CEILING / self.loudest.max(CEILING)).min(1.0);
         Some(mixed.map(|v| v * gain))
     }
@@ -359,7 +415,7 @@ mod tests {
     const BEAT: usize = 24_000;
 
     fn settings() -> Settings {
-        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, isolate: None, knobs: [0.0; 3], scene: None, amount: 0.0, subs: [0.0; 2], sources: [true; 2] }
+        Settings { level: 1.0, pitch: 0.0, quantize: true, quantize_hits: false, nudge: 0.0, tapped: None, roll: None, looped: None, isolate: None, knobs: [0.0; 3], scene: None, amount: 0.0, subs: [0.0; 2], release: Release::Brake, pulled: 0.0, sources: [true; 2] }
     }
 
     /// Sound 0 is one loud frame; the rest are silent.
@@ -547,6 +603,78 @@ mod tests {
         run(&mut engine, 6 * BEAT, 2 * BEAT, bass);
         let out = run(&mut engine, 8 * BEAT, 2560, bass);
         assert!(out.iter().enumerate().all(|(i, v)| *v == bass(8 * BEAT + i)));
+    }
+
+    #[test]
+    fn overdub_repeats_hits_every_four_beats_until_they_are_muted_or_deleted() {
+        let mut engine = engine();
+        let mut looped = [Looped::No; SOUNDS];
+        set(&engine, |s| s.looped = Some(looped));
+        looped[0] = Looped::Playing;
+        for at in [1280, 25_600] {
+            set(&engine, |s| s.looped = Some(looped));
+            engine.shared.hits[0].store(1, Relaxed);
+            run(&mut engine, at, 128, |_| 0.0);
+        }
+        let mut from = 25_728;
+        let mut round = |engine: &mut Engine| {
+            let hits = loud(&run(engine, from, 4 * BEAT, |_| 0.0)).into_iter().map(|i| i + from).collect::<Vec<_>>();
+            from += 4 * BEAT;
+            hits
+        };
+        for n in 1..3 {
+            let expected = [1280 + n * 4 * BEAT, 25_600 + n * 4 * BEAT];
+            let hits = round(&mut engine);
+            assert!(hits.len() == 2 && hits.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1), "{hits:?} {expected:?}");
+        }
+        for (state, count) in [(Looped::Muted, 0), (Looped::Playing, 2), (Looped::No, 0), (Looped::Playing, 0)] {
+            looped[0] = state;
+            set(&engine, |s| s.looped = Some(looped));
+            assert_eq!(round(&mut engine).len(), count, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn the_release_lever_takes_the_other_effects_with_it() {
+        let song = |i: usize| (i as f32 / 240.0 * std::f32::consts::TAU).sin() * 0.3;
+        let mut engine = engine();
+        set(&engine, |s| (s.scene, s.amount, s.pulled) = (Some(Scene::Echo), 1.0, 1.0));
+        run(&mut engine, 0, 2 * BEAT, song);
+        let out = run(&mut engine, 2 * BEAT, 2560, song);
+        assert!(out.iter().all(|v| v.abs() < 1e-5));
+        set(&engine, |s| (s.scene, s.pulled) = (None, 0.0));
+        run(&mut engine, 2 * BEAT + 2560, 2 * BEAT, song);
+        let from = 4 * BEAT + 2560;
+        assert!(run(&mut engine, from, 2560, song).iter().enumerate().all(|(i, v)| *v == song(from + i)));
+    }
+
+    #[test]
+    fn the_release_lever_takes_everything_whatever_the_fx_sources_are() {
+        let song = |i: usize| (i as f32 / 240.0 * std::f32::consts::TAU).sin() * 0.3;
+        let long = |_| Sound { name: String::new(), rate: RATE, audio: vec![[0.4; 2]; 20 * BEAT] };
+        let mut engine = Engine::new(Arc::new(Shared::new(settings())), Arc::new((0..SOUNDS).map(long).collect()), RATE);
+        set(&engine, |s| s.sources = [false; 2]);
+        engine.shared.hits[0].store(1, Relaxed);
+        run(&mut engine, 0, 2560, song);
+        set(&engine, |s| s.pulled = 1.0);
+        run(&mut engine, 2560, BEAT, song);
+        let from = (2560 + BEAT).next_multiple_of(128);
+        assert!(run(&mut engine, from, 2560, song).iter().all(|v| v.abs() < 1e-5));
+        // The long sample must not come back.
+        set(&engine, |s| s.pulled = 0.0);
+        run(&mut engine, from + 2560, 2560, song);
+        assert!(run(&mut engine, from + 5120, 2560, song).iter().enumerate().all(|(i, v)| *v == song(from + 5120 + i)));
+    }
+
+    #[test]
+    fn a_hit_deleted_before_it_plays_stays_out_of_the_loop() {
+        let mut engine = engine();
+        let looped = |first| { let mut all = [Looped::No; SOUNDS]; all[0] = first; Some(all) };
+        set(&engine, |s| (s.quantize_hits, s.looped) = (true, looped(Looped::Playing)));
+        engine.shared.hits[0].store(1, Relaxed);
+        run(&mut engine, 1280, 128, |_| 0.0);
+        set(&engine, |s| s.looped = looped(Looped::No));
+        assert!(loud(&run(&mut engine, 1408, 9 * BEAT, |_| 0.0)).is_empty());
     }
 
     #[test]

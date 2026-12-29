@@ -39,7 +39,8 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
     {"type":"controls","level":0.5,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
      "rolled":null,"zone":null,"nudge":0,"tapped":null,"isolate":null,"low":0,"mid":0,"high":0,
-     "scene":null,"amount":0,"sub1":0,"sub2":0,"fx_input":true,"fx_xpad":true,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"]}
+     "scene":null,"amount":0,"sub1":0,"sub2":0,"release_fx":0,"release":0,"overdub":false,"fx_input":true,"fx_xpad":true,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"],
+     "loop":[null,null,null,null]}
 
 - `rolled`: the button whose sound the X-PAD rolls, 0 to 3, or `null` for the track.
 - `zone`: the zone that is rolling, 0 to 4 for 1/8, 1/4, 1/2, 1 and 2 beats, or `null`.
@@ -49,8 +50,12 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 - `scene`: the Scene effect that is on, or `null`. Build-ups: 0 BPF echo, 1 echo, 2 noise, 3 spiral up, 4 reverb up. Break-downs: 5 HPF echo, 6 LPF echo, 7 crush echo, 8 spiral down, 9 reverb down.
 - `amount`: how much of it, 0 to 1. At 0 the sound is left alone.
 - `sub1`, `sub2`: the two knobs that shape it, -1 to 1. `sub1` is the echo's length (1/8, 1/4, 1/2, 3/4 or 1 beat, in five equal steps), the noise's volume, or the reverb's length. `sub2` is a pulse (slow below 0, fast above) for the filter and crush echoes and noise, a filter for echo (low-pass below 0, high-pass above), the pitch step for the spirals, or the reverb's filter.
+- `release_fx`: what the Release lever does: 0 vinyl brake, 1 echo, 2 back spin.
+- `release`: how far the lever is pulled, 0 to 1. At 0 it rests.
+- `overdub`: whether Hits are recorded into the four-beat loop.
+- `loop`: for each button of the current Bank, `"playing"` or `"muted"` if its sound is in the loop, or `null`.
 - `fx_input`, `fx_xpad`: whether effects apply to the track, and to what the X-PAD section plays, rolls of the track included.
-- `lost`: a device disconnected while touching the X-PAD, and its Roll goes on until someone sends `stop` or `keep`.
+- `lost`: a device disconnected while touching the X-PAD or pulling the lever, and the sound goes on until someone sends `stop` or `keep`.
 - `names`: the four buttons of the current Bank. An empty name is an empty Slot.
 
 `pairing`: only to programs on the Station's own computer. Holds `address`, `pin`, and `code`, an SVG image of the QR code.
@@ -67,11 +72,13 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 - `{"type":"hit","button":0}` plays a button and makes it the one the X-PAD rolls.
 - `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts. Touching the zone that Hold keeps going stops it.
-- `{"type":"set", ...}` sets one or more of `level` (0 to 1, normally 0.5), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `isolate`, `low`, `mid`, `high`, `scene`, `amount`, `sub1`, `sub2`, `fx_input`, `fx_xpad`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
+- `{"type":"set", ...}` sets one or more of `level` (0 to 1, normally 0.5), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `isolate`, `low`, `mid`, `high`, `scene`, `amount`, `sub1`, `sub2`, `release_fx`, `overdub` (turning it off deletes the loop), `fx_input`, `fx_xpad`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link).
+- `{"type":"release","depth":0.6}` pulls the lever, and a depth of 0 lets go. Letting go also ends the Roll, Overdub, and the Isolate and Scene effects.
+- `{"type":"mute","button":0}` mutes a button's sound in the loop, or brings it back. `{"type":"delete","button":0}` deletes it from the loop.
 - `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link.
-- `{"type":"stop"}` ends the Roll. `{"type":"keep"}` keeps it and clears `lost`.
+- `{"type":"stop"}` ends the Roll and lets go of the lever. `{"type":"keep"}` keeps it and clears `lost`.
 
-While touching the X-PAD, send something at least every 3 seconds, such as a `ping`. After 4 seconds of silence the Station counts the device as lost.
+While touching the X-PAD or pulling the lever, send something at least every 3 seconds, such as a `ping`. After 4 seconds of silence the Station counts the device as lost.
 
 `ping`: any `id`. Use it to learn the Station's clock: `offset = pong.time - (sent + received) / 2`, both in your own microseconds. Repeat it and keep the answer with the shortest round trip.
 

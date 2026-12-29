@@ -11,6 +11,8 @@ mod insert;
 mod isolate;
 mod pairing;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod release;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod scene;
 mod sounds;
 
@@ -121,10 +123,16 @@ impl Station {
             }
         });
         let names = sounds.chunks(BUTTONS).map(|bank| bank.iter().map(|s| s.name.clone()).collect()).collect();
-        Self {
+        let station = Self {
             link, controls: Arc::new(watch::Sender::new(Controls::default())), shared,
             pairing: Arc::new(pairing), names: Arc::new(names), timeline, insert, meters,
-        }
+        };
+        // A sound card that comes back starts without the Overdub loop and the music so far.
+        let (looping, mut insert) = (station.clone(), station.insert.clone());
+        tokio::spawn(async move {
+            while insert.changed().await.is_ok() { looping.change(Controls::sound_restarted) }
+        });
+        station
     }
 
     /// Follows one message, and returns the answer if it needs one.
@@ -155,6 +163,7 @@ impl Station {
         let mut message = json!(controls);
         message["type"] = json!("controls");
         message["names"] = json!(self.names[controls.bank]);
+        message["loop"] = json!(controls.loop_names());
         message
     }
 
@@ -204,7 +213,7 @@ impl Station {
                         Some(Ok(Message::Text(received))) => {
                             let message = parse(&received);
                             let answer = self.answer(&message, panel);
-                            if message["type"] == "pad" && answer.is_none() { touching = !message["zone"].is_null() }
+                            touching = self.controls.borrow().is_held_by(panel);
                             match answer { Some(answer) => text(answer), None => continue }
                         }
                         Some(Ok(Message::Binary(_))) => text(json!({ "type": "error", "message": "unknown message" })),
