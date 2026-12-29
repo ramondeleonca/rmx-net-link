@@ -24,6 +24,7 @@ Playable now on macOS: everything below except the Windows Insert and an undelay
 - **SET BEAT 1** makes the moment it is pressed the first beat of the bar and keeps the tempo. Within an eighth of a beat of the Grid, only the count changes.
 - **LISTEN**, on by default, slides the Grid onto the beat heard in the Master. A small difference is followed at once. A bigger one has to last 16 beats and waits until no Roll or loop is running. Beyond about a third of a beat it does nothing, because sound alone cannot tell the beat from the off-beat; SET BEAT 1 settles that, and LISTEN then only fine-tunes.
 - **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All but the Scene wheel rest at their center and snap into it. The wheel rests at its left end. A double tap returns a knob to where it rests. Only the knob itself grows while in use.
+- **Settings**: a gear slides a bar out from behind the unit, which never moves. On the computer the window grows for it; phones and tablets keep the space free. It holds how the controls feel, kept by each device. "Advanced" holds what concerns the Station, so far the sound card.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.
 - **Lost Panel**: a small warning on the computer asks whether to stop the sound. It continues until the DJ confirms.
@@ -32,6 +33,7 @@ Playable now on macOS: everything below except the Windows Insert and an undelay
 ## Later, as GitHub issues
 
 - MIDI input, in the web Panel and in the Station
+- Haptics
 
 ## Setup the DJ must do
 

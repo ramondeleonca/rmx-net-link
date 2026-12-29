@@ -24,12 +24,12 @@ static BLOCKS: AtomicU64 = AtomicU64::new(0);
 
 /// Keeps the Insert running for as long as the Station does, and reports each change:
 /// `Ok` while sound passes through, otherwise what it is waiting for.
-pub fn keep_running(program: &str, card: &str, music: &Music, report: impl Fn(Result<()>)) {
+pub fn keep_running(program: &str, card: impl Fn() -> String, music: &Music, report: impl Fn(Result<()>)) {
     let mut running: Option<(Target, Insert)> = None;
     let mut failed = false;
     loop {
-        let found = Target::find(program, card);
-        // A restarted program, a replugged card or a new sample rate all need a new Insert.
+        let found = Target::find(program, &card());
+        // A restarted program, another card, a replugged one or a new sample rate all need a new Insert.
         if running.as_ref().is_some_and(|(target, _)| found.as_ref() != Ok(target)) {
             running = None;
         }
@@ -235,6 +235,13 @@ fn string(object: u32, selector: u32) -> Result<Retained<NSString>> {
 fn contains(object: u32, selector: u32, wanted: &str) -> bool {
     // Reading a name leaves a copy behind that only a pool frees, and this runs every second.
     autoreleasepool(|_| string(object, selector).is_ok_and(|text| text.to_string().to_lowercase().contains(&wanted.to_lowercase())))
+}
+
+/// The names of the cards that can play, without the combined device that we make ourselves.
+pub fn cards() -> Vec<String> {
+    let cards: Vec<u32> = list(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal).unwrap_or_default();
+    let name = |card: &u32| autoreleasepool(|_| string(*card, kAudioObjectPropertyName).ok().map(|name| name.to_string()));
+    cards.iter().filter(|card| output_format(**card).is_ok()).filter_map(name).filter(|name| name != "rmx-net-link").collect()
 }
 
 fn find_card(name: &str) -> Result<u32> {

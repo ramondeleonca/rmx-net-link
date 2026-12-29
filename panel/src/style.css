@@ -3,19 +3,30 @@
   color-scheme: dark; font: 500 16px / 1.25 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--text); background: #0b0b0c;
 }
 * { box-sizing: border-box; margin: 0 }
-body { overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; background: radial-gradient(ellipse at 50% 35%, #34363a, #101112 75%) }
-button, input { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; padding: 0 .8em; min-height: 36px }
+body { overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; background: #101112 radial-gradient(ellipse at 50% 35%, #34363a, #101112 75%) no-repeat }
+button, input, select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; padding: 0 .8em; min-height: 36px }
 button { touch-action: none; cursor: pointer }
 button:disabled { cursor: default }
 :focus-visible { outline: 2px solid #fff; outline-offset: 2px }
 
-/* One unit, --u, is a thousandth of the width of the whole device. All of it scales together. */
+/* How far the Release lever is pulled. */
+@property --depth { syntax: '<number>'; inherits: true; initial-value: 0 }
+
+/* One unit, --u, is a thousandth of the width of the whole device. All of it scales together.
+   The unit never moves when the settings bar slides out: it leaves room for the bar from the start,
+   and is centered as far as that allows. */
 .panel {
-  height: 100dvh; display: grid; place-items: center;
+  height: 100dvh; display: grid; place-items: start center; overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  --u: min((100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 8px) / 1000, (100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6px) / 440);
+  --width: 100vw - env(safe-area-inset-left) - env(safe-area-inset-right);
+  --height: 100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom);
+  --u: min((var(--width) - 8px) / 1000, (var(--height) - 6px) / 498);
+  --top: min((var(--height) - 440 * var(--u)) / 2, var(--height) - 498 * var(--u) - 3px);
 }
-.unit { position: relative; width: calc(1000 * var(--u)); height: calc(440 * var(--u)); font-size: calc(12 * var(--u)); filter: drop-shadow(0 calc(8 * var(--u)) calc(14 * var(--u)) #000a) }
+.unit, .drawer { grid-area: 1 / 1; margin-top: calc(var(--top)) }
+/* Always a layer of its own. Otherwise browsers make it one only while the bar moves behind it, and
+   draw its details slightly differently each time. */
+.unit { will-change: transform; z-index: 1; position: relative; width: calc(1000 * var(--u)); height: calc(440 * var(--u)); font-size: calc(12 * var(--u)); filter: drop-shadow(0 calc(8 * var(--u)) calc(14 * var(--u)) #000a) }
 .unit > * { position: absolute }
 .unit > button { min-height: 0; padding: 0; text-transform: uppercase; line-height: 1.05 }
 /* The finger may land a little beside a control. */
@@ -38,6 +49,25 @@ button:disabled { cursor: default }
 .key { color: #e8e8e8; background: linear-gradient(#3a3b3e, #17181a 60%, #101112); border: calc(1.5 * var(--u)) solid #050506; border-radius: calc(4 * var(--u)); box-shadow: inset 0 calc(1 * var(--u)) 0 #fff3, 0 calc(3 * var(--u)) calc(4 * var(--u)) #0009; font-weight: 600 }
 .unit > .key { font-size: calc(13 * var(--u)) }
 .key.round { border-radius: 50% }
+.gear svg { display: block; width: 62%; margin: auto; fill: none; stroke: currentColor }
+.gear[aria-expanded=true] { border-color: #8fe04a; color: #a4f566 }
+
+/* The settings bar slides out from behind the unit. */
+.drawer { width: calc(976 * var(--u)); padding-top: calc(446 * var(--u)); font-size: calc(12 * var(--u)); pointer-events: none }
+.bar { will-change: transform; pointer-events: auto; transition: transform .28s cubic-bezier(.2, .8, .3, 1) }
+.drawer[inert] .bar { visibility: hidden; transform: translateY(calc(-62 * var(--u))) scale(.92); transition: transform .22s ease-in, visibility 0s .22s }
+.bar { height: calc(52 * var(--u)); padding: 0 calc(14 * var(--u)); display: flex; align-items: center; justify-content: space-between; background: linear-gradient(#0b0b0c, #232427 30%, #17181a); border: 1px solid #000; border-radius: calc(12 * var(--u)); box-shadow: inset 0 1px 0 #fff2, 0 calc(6 * var(--u)) calc(12 * var(--u)) #0009 }
+.bar button { position: relative; min-height: 0; height: calc(36 * var(--u)); padding: 0 calc(13 * var(--u)); font-weight: 600 }
+.bar button::after { content: ''; position: absolute; inset: calc(-8 * var(--u)) 0 }
+.bar .close::after { inset: calc(-8 * var(--u)) calc(-14 * var(--u)) calc(-8 * var(--u)) calc(-4 * var(--u)) }
+.bar > div:last-child { display: flex; gap: calc(8 * var(--u)) }
+.bar .close { width: calc(36 * var(--u)); padding: 0 }
+.choices { display: flex; align-items: center }
+.choices span { margin-right: calc(10 * var(--u)); color: #c9cacc }
+.choices button { background: #0b0c0c; border: 1px solid #45474b; border-radius: 0; margin-left: -1px; color: #a5a5a7 }
+.choices button:nth-of-type(1) { border-radius: calc(5 * var(--u)) 0 0 calc(5 * var(--u)) }
+.choices button:last-child { border-radius: 0 calc(5 * var(--u)) calc(5 * var(--u)) 0 }
+.choices button[aria-pressed=true] { z-index: 1; color: #a4f566; border-color: #7fe03a; background: #1b2a12 }
 .key:active, .key[aria-pressed=true] { background: linear-gradient(#101112, #2c2d30); box-shadow: inset 0 calc(2 * var(--u)) calc(4 * var(--u)) #000 }
 .key[aria-pressed=true] { border-color: #8fe04a }
 .unit > .plain { background: none; border: 0; font-size: calc(11 * var(--u)); font-variant-numeric: tabular-nums; white-space: nowrap }
@@ -66,8 +96,9 @@ button:disabled { cursor: default }
 
 .unit > .slide { background: none; border: 0; font-size: calc(10.5 * var(--u)); display: grid; justify-items: center; align-content: space-between; grid-template-rows: auto 1fr auto; gap: calc(4 * var(--u)) }
 .slide i { position: relative; width: calc(46 * var(--u)); height: 100%; border-radius: calc(4 * var(--u)); background: #060607; border: 1px solid #3a3b3e; box-shadow: inset 0 calc(2 * var(--u)) calc(4 * var(--u)) #000 }
-.slide i::after { content: ''; position: absolute; inset: calc(2 * var(--u)) 50% calc(2 * var(--u)) calc(2 * var(--u)); border-radius: calc(3 * var(--u)); background: repeating-linear-gradient(90deg, #0006 0 1px, transparent 1px calc(3 * var(--u))), linear-gradient(#6a6c70, #26272a); transition: translate .12s }
-.slide[aria-checked=true] i::after { translate: 100% }
+.slide i::after { content: ''; position: absolute; inset: calc(2 * var(--u)) 50% calc(2 * var(--u)) calc(2 * var(--u)); border-radius: calc(3 * var(--u)); background: repeating-linear-gradient(90deg, #0006 0 1px, transparent 1px calc(3 * var(--u))), linear-gradient(#6a6c70, #26272a); transition: left .12s, right .12s }
+/* Not "translate": Safari would give everything above it a layer of its own meanwhile, and shift its details. */
+.slide[aria-checked=true] i::after { left: 50%; right: calc(2 * var(--u)) }
 .slide span { display: flex; gap: calc(10 * var(--u)) }
 .slide b { font-weight: 500; color: #77797c }
 .slide[aria-checked=false] b:first-child, .slide[aria-checked=true] b:last-child { color: #fff }
@@ -90,12 +121,16 @@ button:disabled { cursor: default }
 .kind[aria-pressed=true]::before { background-size: calc(20 * var(--u)) calc(11 * var(--u)) }
 .unit > .kind[aria-pressed=true] { color: #fff }
 .unit > .kind::after { inset: 0 }
-.lever { touch-action: none; cursor: grab; display: grid; grid-template-columns: calc(4 * var(--u)) 1fr; gap: calc(8 * var(--u)); border-radius: calc(5 * var(--u)) }
+.lever { transition: --depth .08s ease-out; touch-action: none; cursor: grab; display: grid; grid-template-columns: calc(4 * var(--u)) 1fr; gap: calc(8 * var(--u)); border-radius: calc(5 * var(--u)) }
 .lever::after { content: ''; position: absolute; inset: calc(-6 * var(--u)) calc(-12 * var(--u)) calc(-24 * var(--u)) }
 .lever u { border-radius: 1px; background: #4a1512 }
 .lever[aria-pressed=true] u { background: #ff4a3a; box-shadow: 0 0 calc(10 * var(--u)) #ff3426 }
-.lever span { position: relative; border: 1px solid #2a2a2c; border-radius: calc(5 * var(--u)); background: #050505; box-shadow: inset 0 calc(3 * var(--u)) calc(6 * var(--u)) #000 }
-.lever i { position: absolute; left: 10%; width: 80%; top: calc(4 * var(--u)); height: calc(26 * var(--u)); translate: 0 calc(var(--depth) * 34 * var(--u)); transition: translate .08s ease-out; border: 1px solid #000; border-radius: calc(6 * var(--u)); background: linear-gradient(#0000 14%, #fff4 14% 18%, #0000 18%), linear-gradient(#4a4b4e, #1b1c1d 50%, #090909) }
+.lever span { position: relative; border: 1px solid #2a2a2c; border-radius: calc(5 * var(--u)); overflow: hidden; background: linear-gradient(#141517, #303236); box-shadow: inset 0 calc(3 * var(--u)) calc(7 * var(--u)) #000, inset 0 0 calc(3 * var(--u)) #000 }
+/* The paddle leans towards the DJ as it is pulled: its top turns into view and catches the light, its
+   front turns away, and the shadow below it grows longer and softer. */
+.lever i { --edge: calc(26% + 40% * var(--depth)); position: absolute; left: 10%; width: 80%; top: calc(4 * var(--u)); height: calc(28 * var(--u)); translate: 0 calc(var(--depth) * 30 * var(--u)); scale: calc(1 + .08 * var(--depth)) 1; border: 1px solid #000; border-radius: calc(5 * var(--u)) calc(5 * var(--u)) calc(7 * var(--u)) calc(7 * var(--u));
+  background: linear-gradient(#0000 calc(var(--edge) - 4%), rgb(255 255 255 / calc(.35 + .4 * var(--depth))) var(--edge), #0000 calc(var(--edge) + 7%)), linear-gradient(90deg, #0006, #0000 14% 86%, #0006), linear-gradient(#3a3b3e, #6d6f74 var(--edge), #2b2c2f calc(var(--edge) + 2%), #0c0c0d);
+  box-shadow: 0 calc((3 + 7 * var(--depth)) * var(--u)) calc((3 + 6 * var(--depth)) * var(--u)) #000d, inset 0 1px 0 #fff4 }
 
 /* Overdub waits for the first sound. A dot marks each sound in the loop, hollow when muted. */
 .ready { animation: ready 1s steps(2, jump-none) infinite }
@@ -138,7 +173,7 @@ button:disabled { cursor: default }
 
 .sideways { display: none }
 @media (orientation: portrait) and (max-width: 600px) {
-  .unit { display: none }
+  .unit, .drawer { display: none }
   .sideways { display: block; font-size: 1.4em }
   .lost { flex-wrap: wrap }
 }
@@ -151,10 +186,12 @@ dialog { margin: auto; background: var(--raised); color: var(--text); border: 1p
 dialog::backdrop { background: #000a }
 dialog > * + * { margin-top: 12px }
 dialog img { width: min(240px, 50dvh); background: #fff; padding: 8px; border-radius: 6px }
+dialog label { display: block }
+dialog label + select { width: 100%; margin-top: 6px }
 dialog ol { padding-left: 1.4em; text-align: left }
 dialog li + li { margin-top: 6px }
 dialog b { user-select: text; -webkit-user-select: text }
 .pin { letter-spacing: .1em }
-@media (prefers-reduced-motion: reduce) { .dial, .slide i, .lever i { transition: none } .ready { animation: none } }
+@media (prefers-reduced-motion: reduce) { .dial, .slide i::after, .lever, .bar, .drawer[inert] .bar { transition: none } .ready { animation: none } }
 /* Listening, but no beat found yet. */
 .unsure { filter: brightness(.6) }

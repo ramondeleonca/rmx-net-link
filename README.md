@@ -19,6 +19,8 @@ For a Scene effect, light a button on the wheel, then turn the knob in the middl
 
 To get out of it all, pull the Release lever down and let go. While it is pulled, only the brake, echo or spin is heard, and pulling further ends it sooner. Letting go brings the clean track back, with every effect, Roll and Overdub loop off.
 
+The gear opens a settings bar below the unit: the Nudge step, how far a finger moves for a full turn of a knob, and whether knobs snap into their center. Each device keeps its own. "Advanced" chooses the sound card, for the whole Station: take the one Rekordbox plays on. Hold a Nudge button to keep moving.
+
 Overdub loops four beats of your drum hits. Press it, then play: each hit comes back every four beats, and a dot marks the sounds in the loop. While holding Overdub, press a sound to delete it from the loop. While holding Hold, press one to mute it or bring it back. Press Overdub again to end the loop and delete it.
 
 Your own drums go in `~/Music/rmx-net-link/drums`: WAV files with kick, snare, clap or hat in their names replace the built-in ones. More samples go in `~/Music/rmx-net-link/bank 1` to `bank 4`: the first four WAV files of each, by name. Restart the Station after changing them.

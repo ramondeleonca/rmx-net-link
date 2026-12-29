@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { prefs } from './prefs'
 
-const PIXELS_FOR_FULL_RANGE = 220
 const SWEEP = 270
 const DOUBLE_TAP = 350
 /** Half the way the finger moves while the knob stays in its center, as a part of the full range. */
@@ -10,10 +10,11 @@ const PULL = 0.025
 
 /** The finger's way from the center to the knob's, both from -0.5 to 0.5. No value gets lost. */
 function snap(way: number) {
+  if (!prefs.snap) return way
   const turned = Math.sign(way) * Math.max(0, Math.abs(way) - DETENT) * (0.5 / (0.5 - DETENT))
   return Math.abs(turned) < PULL ? 0 : Math.max(-0.5, Math.min(0.5, turned))
 }
-const unsnap = (turned: number) => turned && turned * ((0.5 - DETENT) / 0.5) + Math.sign(turned) * DETENT
+const unsnap = (turned: number) => !prefs.snap ? turned : turned && turned * ((0.5 - DETENT) / 0.5) + Math.sign(turned) * DETENT
 
 type Props = {
   name: string
@@ -63,7 +64,7 @@ export function Knob({ name, value, min, max, step, format, onChange, style, bar
   }
   const move = (event: PointerEvent) => {
     if (drag.current?.id !== event.pointerId) return
-    const way = (drag.current.y - event.clientY) / PIXELS_FOR_FULL_RANGE
+    const way = (drag.current.y - event.clientY) / prefs.travel
     // A resting finger trembles, and must not undo a double tap or push a value.
     const to = drag.current.from + way
     if (way) change(center + (fromLeft ? to : snap(to)) * (max - min))
