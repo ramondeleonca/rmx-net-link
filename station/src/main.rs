@@ -9,12 +9,15 @@ mod engine;
 mod insert;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod isolate;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod listen;
 mod pairing;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod release;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod scene;
 mod sounds;
+mod window;
 
 use axum::{
     Router,
@@ -35,6 +38,8 @@ use tokio::{net::TcpListener, sync::watch, time::{Instant, sleep_until}};
 const PAGE: &str = include_str!("../../panel/dist/index.html");
 /// Smaller jumps are Link's own fine clock corrections, about half a millisecond at 120 BPM.
 const BEAT_TOLERANCE: f64 = 0.001;
+/// A bigger jump, in beats, means that Link's beat is another one now.
+const LINK_JUMP: f64 = 0.05;
 /// A device whose finger is on the X-PAD counts as lost after this long without a message.
 const LOST_AFTER: Duration = Duration::from_secs(4);
 const METER_EVERY: Duration = Duration::from_millis(60);
@@ -127,6 +132,20 @@ impl Station {
             link, controls: Arc::new(watch::Sender::new(Controls::default())), shared,
             pairing: Arc::new(pairing), names: Arc::new(names), timeline, insert, meters,
         };
+        let (hearing, mut linked) = (station.clone(), station.timeline.clone());
+        tokio::spawn(async move {
+            let mut last = *linked.borrow_and_update();
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            loop {
+                tick.tick().await;
+                if linked.has_changed().is_err() { break }
+                let now = *linked.borrow_and_update();
+                if (last.beat_at(now.time) - now.beat).abs() > LINK_JUMP { hearing.change(Controls::link_jumped) }
+                last = now;
+                let heard = hearing.shared.heard.lock().unwrap().take();
+                if let Some(Some(heard)) = heard { hearing.change(|controls| controls.hear(heard)) }
+            }
+        });
         // A sound card that comes back starts without the Overdub loop and the music so far.
         let (looping, mut insert) = (station.clone(), station.insert.clone());
         tokio::spawn(async move {
@@ -240,6 +259,7 @@ impl Station {
                 // Other websites must not show the Panel inside theirs and trick the DJ into clicking it.
                 ([(header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")], Html(PAGE))
             }))
+            .route("/icon.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], include_bytes!("../icons/touch.png")) }))
             .route("/ws", get(connect))
             .with_state(self)
     }
@@ -275,15 +295,34 @@ async fn connect(
     upgrade.max_message_size(4096).on_upgrade(move |socket| station.serve(socket, own_computer))
 }
 
-#[tokio::main]
-async fn main() -> std::io::Result<()> {
-    let mut args = std::env::args().skip(1);
+fn main() -> std::io::Result<()> {
+    let (options, args): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
+    let runtime = tokio::runtime::Runtime::new()?;
+    if options.iter().any(|option| option == "--no-window") {
+        let (_, serving) = runtime.block_on(start(args))?;
+        return runtime.block_on(serving);
+    }
+    match runtime.block_on(start(args)) {
+        Ok((port, serving)) => {
+            runtime.spawn(serving);
+            window::run(port);
+            Ok(())
+        }
+        // Opened from the Finder, nobody sees what is printed.
+        Err(error) => { window::complain(&error.to_string()); Err(error) }
+    }
+}
+
+/// Starts everything but the window. Returns the port and what then serves the Panels.
+async fn start(args: Vec<String>) -> std::io::Result<(u16, impl Future<Output = std::io::Result<()>>)> {
+    let mut args = args.into_iter();
     let address = args.next().unwrap_or("0.0.0.0:4730".into());
     let program = args.next().unwrap_or("rekordbox".into());
     let card = args.next().unwrap_or("DDJ-FLX4".into());
     let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
 
-    let listener = TcpListener::bind(&address).await?;
+    let listener = TcpListener::bind(&address).await
+        .map_err(|error| std::io::Error::new(error.kind(), format!("Cannot listen on {address}. Is the Station already running? ({error})")))?;
     let port = listener.local_addr()?.port();
     let pairing = Pairing::load(&home.join(".config/rmx-net-link"), port)?;
     let sounds = Arc::new(sounds::load(&home.join("Music/rmx-net-link")));
@@ -292,7 +331,7 @@ async fn main() -> std::io::Result<()> {
     let insert = start_insert(program, card, shared.clone(), sounds.clone(), link.clone());
     println!("open http://127.0.0.1:{port} on this computer, then scan the code there with your phone");
     let router = Station::start(link, shared, &sounds, pairing, insert).router();
-    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await
+    Ok((port, axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).into_future()))
 }
 
 #[cfg(target_os = "macos")]

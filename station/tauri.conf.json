@@ -1,0 +1,6 @@
+{
+  "productName": "rmx-net-link",
+  "identifier": "me.ramondeleonca.rmx-net-link",
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

@@ -2,7 +2,7 @@
 //! can be tested without a sound card. `Engine::process` runs on the audio thread: it must not
 //! wait, allocate or print.
 
-use crate::{isolate::{Effect, Isolate, Now}, release::{Release, ReleaseFx}, scene::{self, Scene, SceneFx}, sounds::{SOUNDS, Sound}};
+use crate::{isolate::{Effect, Isolate, Now}, listen::{Heard, Listener}, release::{Release, ReleaseFx}, scene::{self, Scene, SceneFx}, sounds::{SOUNDS, Sound}};
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}},
 };
@@ -56,7 +56,7 @@ pub struct Settings {
     pub nudge: f64,
     /// A tapped Grid that replaces Link's: its tempo and the time of one of its beats.
     pub tapped: Option<(f64, i64)>,
-    /// Moves the beat of Link's Grid, in beats.
+    /// Moves the beat of Link's Grid, in beats: what the DJ set and what the Station heard.
     pub aligned: f64,
     pub roll: Option<Roll>,
     /// The Overdub loop, or none while Overdub is off.
@@ -82,11 +82,13 @@ pub struct Shared {
     pub hits: [AtomicU32; SOUNDS],
     /// The loudest sample of the Master since the last look, before and after our sounds, as bits.
     pub peaks: [AtomicU32; 2],
+    /// A new answer about where the beat is, until somebody takes it.
+    pub heard: Mutex<Option<Option<Heard>>>,
 }
 
 impl Shared {
     pub fn new(settings: Settings) -> Self {
-        Self { settings: Mutex::new(settings), hits: [const { AtomicU32::new(0) }; SOUNDS], peaks: [const { AtomicU32::new(0) }; 2] }
+        Self { settings: Mutex::new(settings), hits: [const { AtomicU32::new(0) }; SOUNDS], peaks: [const { AtomicU32::new(0) }; 2], heard: Mutex::new(None) }
     }
 }
 
@@ -210,6 +212,7 @@ pub struct Engine {
     isolate: Isolate,
     scene: SceneFx,
     release: ReleaseFx,
+    listener: Listener,
     /// The FX sources, without the jumps of their switches.
     sources: [f32; 2],
     loudest: f32,
@@ -224,7 +227,7 @@ impl Engine {
             shared, sounds, settings, rate,
             voices: [None; VOICES], waiting_hits: [false; SOUNDS], hit_step: 0.0, next_repeat: 0.0, loop_hits: Vec::with_capacity(LOOP_HITS),
             roller: Roller::new(longest), isolate: Isolate::new(rate, SLOWEST_TEMPO), scene: SceneFx::new(rate, SLOWEST_TEMPO),
-            release: ReleaseFx::new(rate, SLOWEST_TEMPO), sources: [0.0; 2], loudest: 0.0,
+            release: ReleaseFx::new(rate, SLOWEST_TEMPO), listener: Listener::new(rate), sources: [0.0; 2], loudest: 0.0,
         }
     }
 
@@ -259,6 +262,12 @@ impl Engine {
         for (i, frame) in audio.chunks_exact_mut(channels).enumerate() {
             let beat = beat + i as f64 * beats_per_frame;
             let live = [frame[0], frame[1]];
+            // If the last answer is being taken right now, the next one comes a beat later.
+            if let Some(heard) = self.listener.hear(live, clock.beat + i as f64 * clock.tempo / 60.0 / self.rate)
+                && let Ok(mut shared) = self.shared.heard.try_lock()
+            {
+                *shared = Some(heard);
+            }
             self.start_what_is_due(beat);
             let track = self.roller.process(live, speed, beats_per_frame);
             let added = self.voices(speed);
