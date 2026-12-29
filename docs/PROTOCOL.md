@@ -42,7 +42,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 `controls`: the whole state of the Panel, sent on connecting and on each change by anyone.
 
     {"type":"controls","level":0.5,"pitch":0,"quantize":true,"quantize_hits":false,"hold":true,"bank":0,
-     "rolled":null,"zone":null,"nudge":0,"tapped":null,"aligned":null,"isolate":null,"low":0,"mid":0,"high":0,
+     "rolled":null,"zone":null,"nudge":0,"tapped":null,"aligned":null,"listen":true,"heard":null,"isolate":null,"low":0,"mid":0,"high":0,
      "scene":null,"amount":0,"sub1":0,"sub2":0,"release_fx":0,"release":0,"overdub":false,"fx_input":true,"fx_xpad":true,"lost":false,"names":["Kick","Snare","Clap","Hi-hat"],
      "loop":[null,null,null,null]}
 
@@ -50,6 +50,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 - `zone`: the zone that is rolling, 0 to 4 for 1/8, 1/4, 1/2, 1 and 2 beats, or `null`.
 - `tapped`: `{"tempo","time"}` of a tapped Grid that replaces Link's, with the time of one beat, or `null`.
 - `aligned`: how many beats, from -2 to 2, `bar` has moved the Grid away from Link's, or `null`. Add it to Link's beat. The tempo stays Link's.
+- `listen`: whether the Grid follows the beat heard in the Master. `heard`: how many beats that has moved it, or `null` while no beat has been found. Add it to Link's beat as well. It can pass half a beat while the music is faster than Link. Both count only while `tapped` is `null`.
 - `isolate`: the Isolate effect that is on: 0 isolator, 1 cut/add, 2 trans/roll, 3 gate/drive, or `null`.
 - `low`, `mid`, `high`: its knobs, -1 to 1. At 0 a band is left alone. Negative values are the first half of the name, such as cut, and positive ones the second.
 - `scene`: the Scene effect that is on, or `null`. Build-ups: 0 BPF echo, 1 echo, 2 noise, 3 spiral up, 4 reverb up. Break-downs: 5 HPF echo, 6 LPF echo, 7 crush echo, 8 spiral down, 9 reverb down.
@@ -77,7 +78,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
 - `{"type":"hit","button":0}` plays a button and makes it the one the X-PAD rolls.
 - `{"type":"pad","zone":1}` touches the X-PAD, or moves to another zone. `"zone":null` lifts. Touching the zone that Hold keeps going stops it.
-- `{"type":"set", ...}` sets one or more of `level` (0 to 1, normally 0.5), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `isolate`, `low`, `mid`, `high`, `scene`, `amount`, `sub1`, `sub2`, `release_fx`, `overdub` (turning it off deletes the loop), `fx_input`, `fx_xpad`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link's Grid, which also clears `aligned`).
+- `{"type":"set", ...}` sets one or more of `level` (0 to 1, normally 0.5), `pitch` (-12 to 12 semitones), `quantize`, `quantize_hits`, `hold`, `bank` (0 for the drums, 1 to 4), `rolled`, `isolate`, `low`, `mid`, `high`, `scene`, `amount`, `sub1`, `sub2`, `release_fx`, `overdub` (turning it off deletes the loop), `fx_input`, `fx_xpad`, `listen`, `nudge` (-100 to 100 ms, later is positive), and `tapped` (only `null`, to return to Link's Grid, which also clears `aligned` and `heard`).
 - `{"type":"release","depth":0.6}` pulls the lever, and a depth of 0 lets go. Letting go also ends the Roll, Overdub, and the Isolate and Scene effects.
 - `{"type":"mute","button":0}` mutes a button's sound in the loop, or brings it back. `{"type":"delete","button":0}` deletes it from the loop.
 - `{"type":"tap"}` taps the tempo. The fourth tap in a row takes over from Link, whose own tempo stays as it is. A pause of over a second starts a new count.

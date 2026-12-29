@@ -13,6 +13,8 @@ export type Controls = {
   nudge: number
   tapped: { tempo: number; time: number } | null
   aligned: number | null
+  listen: boolean
+  heard: number | null
   isolate: number | null
   low: number
   mid: number
@@ -92,7 +94,7 @@ export function gridBeat(): number | null {
   if (!link || !controls || !clocks.length) return null
   const { offset } = clocks.reduce((a, b) => (a.trip < b.trip ? a : b))
   const now = micros() + offset - controls.nudge * 1000
-  const { tempo, beat, time } = controls.tapped ? { ...controls.tapped, beat: 0 } : { ...link, beat: link.beat + (controls.aligned ?? 0) }
+  const { tempo, beat, time } = controls.tapped ? { ...controls.tapped, beat: 0 } : { ...link, beat: link.beat + (controls.aligned ?? 0) + (controls.heard ?? 0) }
   return beat + ((now - time) * tempo) / 60e6
 }
 
@@ -179,6 +181,13 @@ function connect() {
         console.warn(message.message)
     }
   }
+}
+
+/** An icon on an iPhone's Home Screen opens the address of that moment, and shares no memory with
+ * Safari. With the secret in the address, it opens paired. */
+export function showSecret(shown: boolean) {
+  const secret = localStorage.getItem(SECRET)
+  history.replaceState(null, '', location.pathname + (shown && secret ? `#${secret}` : ''))
 }
 
 /** Takes the secret out of the scanned address, so it does not stay visible, and connects. */

@@ -8,7 +8,7 @@ Capitalised words are defined in [GLOSSARY.md](../GLOSSARY.md). Reasons are in [
 
 ## Version 1
 
-Playable now on macOS: everything below except the Station's own window (its page opens in a browser), the Windows Insert, an undelayed Cue, and listening to the Master. Samples are WAV only.
+Playable now on macOS: everything below except the Windows Insert and an undelayed Cue. Samples are WAV only.
 
 - **Insert** on macOS and Windows. With nothing playing from us, the Master passes through unchanged. A limiter acts only while we add sound.
 - **Cue**: Matched by default; a setting leaves it undelayed.
@@ -22,11 +22,12 @@ Playable now on macOS: everything below except the Station's own window (its pag
 - **Overdub**: Hits repeat every four beats on the Grid, as they were played. Overdub or Hold, held while a sound button is pressed, deletes or mutes that sound. A sound card that reconnects starts without the loop or a Roll.
 - **TAP** gives the Station its own tempo and beat, until LINK is pressed. It never changes the Link Session's. A pause of over a second starts a new count.
 - **SET BEAT 1** makes the moment it is pressed the first beat of the bar and keeps the tempo. Within an eighth of a beat of the Grid, only the count changes.
+- **LISTEN**, on by default, slides the Grid onto the beat heard in the Master. A small difference is followed at once. A bigger one has to last 16 beats and waits until no Roll or loop is running. Beyond about a third of a beat it does nothing, because sound alone cannot tell the beat from the off-beat; SET BEAT 1 settles that, and LISTEN then only fine-tunes.
 - **Knobs**: drag up or down from anywhere on the knob, relative to the current value. All but the Scene wheel rest at their center and snap into it. The wheel rests at its left end. A double tap returns a knob to where it rests. Only the knob itself grows while in use.
 - **Several Panels** control at once and stay in sync.
 - **Pairing**: QR code; PIN for devices without a camera.
 - **Lost Panel**: a small warning on the computer asks whether to stop the sound. It continues until the DJ confirms.
-- **Window** on the computer: settings, meters, pairing code and the same Panel.
+- **Window** on the computer: the same Panel, with meters and the pairing code. Closing it leaves the sound on.
 
 ## Later, as GitHub issues
 
@@ -47,7 +48,7 @@ Playable now on macOS: everything below except the Station's own window (its pag
 ## Order of work
 
 1. Done. Mac audio test: pass Master and Cue through to the FLX4, measure the delay, check what happens when the program is killed.
-2. The rest of version 1, with the Grid from Link, NUDGE and TAP.
-3. Listening to the Master for the beat, as the last piece of version 1.
+2. Done, on macOS. The rest of version 1, with the Grid from Link, NUDGE and TAP.
+3. Done. Listening to the Master for the beat, as the last piece of version 1.
 
 The Windows Insert starts once someone has tested the virtual sound card with Rekordbox and the FLX4.

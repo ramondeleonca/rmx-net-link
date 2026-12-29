@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { Body, SLICE, WHEEL } from './Body'
 import { Knob } from './Knob'
-import { gridBeat, meters, send, set, useStation, type Controls, type Station } from './station'
+import { gridBeat, meters, send, set, showSecret, useStation, type Controls, type Station } from './station'
 
 const ZONES = ['1/8', '1/4', '1/2', '1/1', '2/1']
 const HIT_KEYS = ['q', 'w', 'e', 'r']
 const NUDGE_STEP = 5
+/** iPhones let no page go full screen, except one opened from the Home Screen. Only Apple has `standalone`. */
+const NEEDS_HOME_SCREEN = !document.fullscreenEnabled && (navigator as { standalone?: boolean }).standalone === false
 /** The loudness that lights each step of a meter, in dB below full scale. */
 const METER_STEPS = [-30, -24, -18, -15, -12, -9, -6, -3, -1, 0]
 
@@ -103,6 +105,7 @@ export function App() {
 function Panel({ station, controls }: { station: Station; controls: Controls }) {
   const { link, insert, pairing } = station
   const [pairingOpen, setPairingOpen] = useState(false)
+  const [homeScreenOpen, setHomeScreenOpen] = useState(false)
   const [choosingBank, setChoosingBank] = useState(false)
   // While Overdub runs, Overdub and Hold act on lifting, unless a sound button was pressed meanwhile.
   const held = useRef<Held>(null)
@@ -139,7 +142,7 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         </p>
         {pairing
           ? <button className="small" style={at(222, 84, 80, 26)} onClick={() => setPairingOpen(true)}>Pair a phone</button>
-          : document.fullscreenEnabled && <button className="small" style={at(222, 84, 80, 26)} onClick={fullScreen}>Full screen</button>}
+          : (document.fullscreenEnabled || NEEDS_HOME_SCREEN) && <button className="small" style={at(222, 84, 80, 26)} onClick={NEEDS_HOME_SCREEN ? () => setHomeScreenOpen(true) : fullScreen}>Full screen</button>}
 
         <Press className="led red" style={at(336, 24, 78, 30)} aria-pressed={controls.quantize} act={() => set({ quantize: !controls.quantize })}>Quantize</Press>
         <Press className="key" style={at(336, 62, 37, 28)} aria-label="Nudge the grid earlier" act={() => set({ nudge: nudge - NUDGE_STEP })}>−</Press>
@@ -150,10 +153,12 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         <Tempo tempo={controls.tapped?.tempo ?? link?.tempo} />
         <Beats />
         <Press className="key" style={at(426, 78, 104, 32)} aria-label="Set the first beat of the bar" aria-pressed={controls.aligned !== null} act={() => send({ type: 'bar' })}>Set beat 1</Press>
-        <Press className="led red" style={at(538, 24, 62, 30)} aria-pressed={!controls.tapped} act={() => set({ tapped: null })}>
+        <Press className="led red" style={at(538, 20, 62, 26)} aria-pressed={!controls.tapped} act={() => set({ tapped: null })}>
           Link{link && link.peers > 0 ? ` ${link.peers}` : ''}
         </Press>
-        <Press className="key round" style={at(546, 64, 44, 44)} aria-pressed={!!controls.tapped} act={() => send({ type: 'tap' })}>Tap</Press>
+        <Press className={`led red${controls.listen && (controls.heard === null || controls.tapped) ? ' unsure' : ''}`} style={at(538, 49, 62, 26)} aria-pressed={controls.listen}
+          aria-description={controls.heard === null ? 'No beat heard yet' : 'Following the beat it hears'} act={() => set({ listen: !controls.listen })}>Listen</Press>
+        <Press className="key round" style={at(551, 78, 36, 36)} aria-pressed={!!controls.tapped} act={() => send({ type: 'tap' })}>Tap</Press>
         <button className="slide" role="switch" aria-checked={controls.quantize_hits} aria-label="Hits wait for the grid" style={at(910, 22, 76, 64)}
           onClick={() => set({ quantize_hits: !controls.quantize_hits })}>
           <span>Hits</span><i /><span><b>Free</b><b>Grid</b></span>
@@ -212,6 +217,7 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         </div>
       )}
       <p className="sideways">Turn your phone sideways to play.</p>
+      {homeScreenOpen && <HomeScreen onClose={() => setHomeScreenOpen(false)} />}
       {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
     </main>
   )
@@ -406,6 +412,27 @@ function useKeyboard(press: (button: number) => void) {
       removeEventListener('blur', leave)
     }
   }, [])
+}
+
+function HomeScreen({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+    showSecret(true)
+    return () => showSecret(false)
+  }, [])
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="home-title">
+      <h2 id="home-title">Full screen on an iPhone</h2>
+      <p>An iPhone shows a page full screen only from the Home Screen. Do this once, and keep this message open meanwhile:</p>
+      <ol>
+        <li>In Safari, tap <b>Share</b>. It may be behind the <b>⋯</b> button.</li>
+        <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>Open rmx-net-link from the Home Screen. It is already paired.</li>
+      </ol>
+      <button autoFocus onClick={() => dialog.current?.close()}>Done</button>
+    </dialog>
+  )
 }
 
 function PairAPhone({ pairing, onClose }: { pairing: NonNullable<Station['pairing']>; onClose: () => void }) {

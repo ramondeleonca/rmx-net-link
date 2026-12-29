@@ -151,6 +151,10 @@ dialog { margin: auto; background: var(--raised); color: var(--text); border: 1p
 dialog::backdrop { background: #000a }
 dialog > * + * { margin-top: 12px }
 dialog img { width: min(240px, 50dvh); background: #fff; padding: 8px; border-radius: 6px }
+dialog ol { padding-left: 1.4em; text-align: left }
+dialog li + li { margin-top: 6px }
 dialog b { user-select: text; -webkit-user-select: text }
 .pin { letter-spacing: .1em }
 @media (prefers-reduced-motion: reduce) { .dial, .slide i, .lever i { transition: none } .ready { animation: none } }
+/* Listening, but no beat found yet. */
+.unsure { filter: brightness(.6) }

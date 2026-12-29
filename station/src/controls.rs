@@ -3,6 +3,7 @@
 use crate::{
     engine::{Looped, Roll, Rolled, Settings, ZONES},
     isolate::EFFECTS,
+    listen::{Heard, within_half},
     release::RELEASES,
     scene::SCENES,
     sounds::{BANKS, BUTTONS, SOUNDS},
@@ -19,6 +20,16 @@ pub const BEATS_PER_BAR: f64 = 4.0;
 /// About 60 ms at 125 BPM.
 const CLOSE_TO_A_BEAT: f64 = 0.125;
 const TAPS_KEPT: usize = 9;
+/// In beats. The Grid follows the beat it hears this fast, so that nobody hears it slide.
+const SLIDE: f64 = 0.02;
+/// A smaller difference, 5 ms at 125 BPM, is not worth a move.
+const SAME_BEAT: f64 = 0.01;
+/// Further away, only an answer that lasts is believed.
+const FAR: f64 = 0.15;
+/// And this far away, it may as well be the off-beat that was heard. In one of ten dance tracks it
+/// is, which would spoil the Grid for decks that follow Link. So the DJ has to decide.
+const NEAR_HALF: f64 = 0.35;
+const LASTING: f32 = 16.0;
 
 /// A tapped Grid that replaces Link's.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -48,6 +59,10 @@ pub struct Controls {
     pub tapped: Option<Tapped>,
     /// How many beats, at most half a bar, the DJ has moved the Grid away from Link's.
     pub aligned: Option<f64>,
+    /// Whether the Grid follows the beat heard in the Master.
+    pub listen: bool,
+    /// How many beats that has moved the Grid away from Link's. It grows while the music is faster.
+    pub heard: Option<f64>,
     /// The Isolate effect that is on: isolator, cut/add, trans/roll or gate/drive.
     pub isolate: Option<usize>,
     /// The Isolate knobs, -1 to 1.
@@ -83,13 +98,16 @@ pub struct Controls {
     looped: [Looped; SOUNDS],
     #[serde(skip)]
     taps: Vec<i64>,
+    /// The DJ has said where the beat is, so only small corrections are welcome.
+    #[serde(skip)]
+    beat_by_hand: bool,
 }
 
 impl Default for Controls {
     fn default() -> Self {
         Self {
             level: 0.5, isolate: None, low: 0.0, mid: 0.0, high: 0.0, scene: None, amount: 0.0, sub1: 0.0, sub2: 0.0, release_fx: 0, release: 0.0, overdub: false, fx_input: true, fx_xpad: true, pitch: 0.0, quantize: true, quantize_hits: false, hold: true, bank: 0, rolled: None,
-            zone: None, nudge: 0.0, tapped: None, aligned: None, lost: false, touched: None, pulled: None, looped: [Looped::No; SOUNDS], taps: vec![],
+            zone: None, nudge: 0.0, tapped: None, aligned: None, listen: true, heard: None, beat_by_hand: false, lost: false, touched: None, pulled: None, looped: [Looped::No; SOUNDS], taps: vec![],
         }
     }
 }
@@ -176,7 +194,14 @@ impl Controls {
             }
             "bank" => self.bank = index(value, BANKS + 1)?,
             "rolled" => self.rolled = optional_index(value, BUTTONS)?,
-            "tapped" if value.is_null() => (self.tapped, self.aligned, self.taps) = (None, None, vec![]),
+            "tapped" if value.is_null() => {
+                (self.tapped, self.aligned, self.taps) = (None, None, vec![]);
+                self.link_jumped();
+            }
+            "listen" => {
+                self.listen = switch()?;
+                self.link_jumped();
+            }
             _ => return Err(format!("cannot set {name}")),
         }
         Ok(())
@@ -237,7 +262,7 @@ impl Controls {
     pub fn start_bar(&mut self, now: i64, link_beat: f64, link_tempo: f64) {
         let (tempo, beat) = match self.tapped {
             Some(Tapped { tempo, time }) => (tempo, (now - time) as f64 * tempo / 60e6),
-            None => (link_tempo, link_beat + self.aligned.unwrap_or(0.0)),
+            None => (link_tempo, link_beat + self.moved()),
         };
         let within_bar = |beats: f64| beats - (beats / BEATS_PER_BAR + 0.5).floor() * BEATS_PER_BAR;
         let off = within_bar(beat - self.nudge * 1000.0 * tempo / 60e6);
@@ -245,8 +270,37 @@ impl Controls {
         let off = if (off - off.round()).abs() < CLOSE_TO_A_BEAT { off.round() } else { off };
         match &mut self.tapped {
             Some(tapped) => tapped.time += (off * 60e6 / tempo) as i64,
-            None => self.aligned = Some(within_bar(self.aligned.unwrap_or(0.0) - off)),
+            None => {
+                self.aligned = Some(within_bar(self.aligned.unwrap_or(0.0) - off));
+                self.beat_by_hand |= off.fract() != 0.0;
+            }
         }
+    }
+
+    /// How many beats the Grid is away from Link's.
+    fn moved(&self) -> f64 {
+        self.aligned.unwrap_or(0.0) + self.heard.unwrap_or(0.0)
+    }
+
+    /// Slides the Grid onto the beat heard in the Master. Called once per beat.
+    pub fn hear(&mut self, beat: Heard) {
+        if !self.listen { return }
+        let off = within_half(-f64::from(beat.place) - self.moved());
+        let before = self.heard.unwrap_or(0.0);
+        if off.abs() > FAR {
+            // A jump would be heard in what is repeating.
+            let repeating = self.zone.is_some() || self.looped != [Looped::No; SOUNDS];
+            if self.beat_by_hand || repeating || off.abs() > NEAR_HALF || beat.lasting < LASTING { return }
+            self.heard = Some(within_half(before + off));
+        } else if off.abs() > SAME_BEAT || self.heard.is_none() {
+            // Not kept within half a beat, or following slightly faster music would end in a jump.
+            self.heard = Some(before + off.clamp(-SLIDE, SLIDE));
+        }
+    }
+
+    /// Whatever was heard belongs to Link's old beat.
+    pub fn link_jumped(&mut self) {
+        (self.heard, self.beat_by_hand) = (None, false);
     }
 
     /// A Panel is gone. The sound goes on until the DJ decides.
@@ -280,7 +334,7 @@ impl Controls {
             quantize_hits: self.quantize_hits,
             nudge: self.nudge * 1000.0,
             tapped: self.tapped.map(|t| (t.tempo, t.time)),
-            aligned: self.aligned.unwrap_or(0.0),
+            aligned: self.moved(),
             roll: self.zone.map(|zone| Roll {
                 beats: ZONES[zone],
                 of: self.rolled.map_or(Rolled::Track, |button| Rolled::Sound(self.sound(button))),
@@ -416,6 +470,40 @@ mod tests {
         controls.start_bar(2_520_000, 0.0, 130.0);
         // One bar before the beat at 2.5 s, which is the same Grid.
         assert_eq!((controls.tapped, controls.aligned), (Some(Tapped { tempo: 120.0, time: 500_000 }), None));
+    }
+
+    #[test]
+    fn the_grid_follows_the_beat_it_hears() {
+        let heard = |place: f32, lasting: f32| Heard { place, lasting };
+        let mut controls = Controls::default();
+        // Close by, it slides there without a jump.
+        controls.hear(heard(0.05, 0.0));
+        assert_eq!(controls.heard, Some(-SLIDE));
+        for _ in 0..5 { controls.hear(heard(0.05, 0.0)) }
+        assert!((controls.heard.unwrap() + 0.05).abs() <= SAME_BEAT, "{:?}", controls.heard);
+        // Slightly faster music is followed past half a beat.
+        for i in 0..100 { controls.hear(heard((0.05 + f64::from(i) * 0.01).rem_euclid(1.0) as f32, 0.0)) }
+        assert!((controls.heard.unwrap() + 1.04).abs() < 0.03, "{:?}", controls.heard);
+        // Far away it has to last, and must not disturb a Roll. Half a beat away is never believed.
+        controls.link_jumped();
+        controls.hear(heard(0.75, 3.0));
+        controls.hear(heard(0.5, 99.0));
+        controls.zone = Some(1);
+        controls.hear(heard(0.75, 20.0));
+        assert_eq!(controls.heard, None);
+        controls.zone = None;
+        controls.hear(heard(0.75, 20.0));
+        assert_eq!((controls.heard, controls.settings().aligned), (Some(0.25), 0.25));
+        // The first beat of the bar keeps what was heard. Between two beats, the DJ's word counts.
+        controls.start_bar(0, 9.75, 120.0);
+        assert_eq!((controls.settings().aligned, controls.beat_by_hand), (-1.75, false));
+        controls.start_bar(0, 10.05, 120.0);
+        controls.hear(heard(0.75, 20.0));
+        assert!((controls.settings().aligned - 1.95).abs() < 1e-9 && controls.beat_by_hand);
+        // Off means Link's own beat, apart from what the DJ set.
+        controls.follow(&json!({"type": "set", "listen": false, "tapped": null}), 1, 0).unwrap();
+        controls.hear(heard(0.05, 0.0));
+        assert_eq!(controls.settings().aligned, 0.0);
     }
 
     #[test]
