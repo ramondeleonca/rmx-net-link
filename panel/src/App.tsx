@@ -230,7 +230,7 @@ function Panel({ station, controls }: { station: Station; controls: Controls }) 
         </div>
       )}
       <p className="sideways">Turn your phone sideways to play.</p>
-      {advancedOpen && <Advanced cards={station.cards} insert={insert} onClose={() => setAdvancedOpen(false)} />}
+      {advancedOpen && <Advanced programs={station.programs} cards={station.cards} insert={insert} onClose={() => setAdvancedOpen(false)} />}
       {homeScreenOpen && <HomeScreen onClose={() => setHomeScreenOpen(false)} />}
       {pairing && pairingOpen && <PairAPhone pairing={pairing} onClose={() => setPairingOpen(false)} />}
     </main>

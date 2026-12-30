@@ -68,6 +68,10 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 
     {"type":"cards","card":"DDJ-FLX4","connected":["DDJ-FLX4","MacBook Air Speakers"]}
 
+`programs`: the same for the program whose sound the Station takes. `connected` lists those that use audio, after `None (standalone)`, with which the Station plays only its own sounds.
+
+    {"type":"programs","program":"rekordbox","connected":["None (standalone)","rekordbox","Spotify"]}
+
 `pairing`: only to programs on the Station's own computer. Holds `address`, `pin`, and `code`, an SVG image of the QR code.
 
 `pong`: answers a `ping` with the same `id` and the Station's clock.
@@ -89,6 +93,7 @@ The beat at any other moment is `beat + (now - time) * tempo / 60000000`, with `
 - `{"type":"bar"}` makes this moment the first beat of a bar, and keeps the tempo. Within an eighth of a beat of the Grid, only the count changes.
 - `{"type":"stop"}` ends the Roll and lets go of the lever. `{"type":"keep"}` keeps it and clears `lost`.
 - `{"type":"cards"}` asks for a fresh `cards` message. With `"card":"DDJ-FLX4"` it also chooses that sound card, which must be in `connected`, and keeps the choice for the next start.
+- `{"type":"programs"}` does the same for the program, with `"program":"rekordbox"`.
 
 While touching the X-PAD or pulling the lever, send something at least every 3 seconds, such as a `ping`. After 4 seconds of silence the Station counts the device as lost.
 

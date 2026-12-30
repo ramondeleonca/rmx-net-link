@@ -36,6 +36,8 @@ type Link = { tempo: number; beat: number; time: number; peers: number }
 type Insert = { running: boolean; waiting: string | null }
 /** The sound card the DJ software plays on, and those that are connected. */
 type Cards = { card: string; connected: string[] }
+/** The program whose sound the Station takes, and those that use audio. */
+type Programs = { program: string; connected: string[] }
 type Pairing = { address: string | null; pin: string; code: string | null }
 export type Station = {
   connection: 'connecting' | 'unpaired' | 'open'
@@ -44,6 +46,7 @@ export type Station = {
   link: Link | null
   insert: Insert | null
   cards: Cards | null
+  programs: Programs | null
   /** Only on the Station's own computer. */
   pairing: Pairing | null
 }
@@ -52,6 +55,7 @@ type Message =
   | ({ type: 'link' } & Link)
   | ({ type: 'insert' } & Insert)
   | ({ type: 'cards' } & Cards)
+  | ({ type: 'programs' } & Programs)
   | ({ type: 'pairing' } & Pairing)
   | { type: 'meters'; input: number; output: number }
   | { type: 'page'; version: string }
@@ -66,7 +70,7 @@ const SILENT_FOR = 4000
 /** What two good clocks may drift apart in ten seconds, in microseconds. */
 const CLOCK_DRIFT = 2000
 
-const nothing: Station = { connection: 'connecting', wrongPin: false, controls: null, link: null, insert: null, cards: null, pairing: null }
+const nothing: Station = { connection: 'connecting', wrongPin: false, controls: null, link: null, insert: null, cards: null, programs: null, pairing: null }
 let state = nothing
 let socket: WebSocket | undefined
 const listeners = new Set<() => void>()
@@ -179,6 +183,8 @@ function connect() {
         return update({ insert: message })
       case 'cards':
         return update({ cards: message })
+      case 'programs':
+        return update({ programs: message })
       case 'controls':
         // The beat lights need the Station's clock at once.
         if (!pingId) ping()
