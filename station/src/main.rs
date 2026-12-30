@@ -2,7 +2,7 @@
 //! in, follows the Link Session, and lets Panels control it over WebSocket.
 //! The messages are described in docs/PROTOCOL.md.
 
-mod card;
+mod choice;
 mod controls;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod engine;
@@ -27,7 +27,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use card::Card;
+use choice::Choice;
 use controls::{BEATS_PER_BAR, Controls};
 use engine::Shared;
 use pairing::Pairing;
@@ -91,7 +91,8 @@ struct Station {
     controls: Arc<watch::Sender<Controls>>,
     shared: Arc<Shared>,
     pairing: Arc<Pairing>,
-    card: Arc<Card>,
+    program: Arc<Choice>,
+    card: Arc<Choice>,
     /// The names on the buttons, for each Bank.
     names: Arc<Vec<Vec<String>>>,
     timeline: watch::Receiver<Timeline>,
@@ -103,7 +104,7 @@ struct Station {
 impl Station {
     /// Joins the Link Session and never sets its tempo. If nobody is there yet, it starts one at
     /// 120 BPM, which programs that join later adopt.
-    fn start(link: Arc<AblLink>, shared: Arc<Shared>, sounds: &[Sound], pairing: Pairing, card: Arc<Card>, insert: watch::Receiver<InsertState>) -> Self {
+    fn start(link: Arc<AblLink>, shared: Arc<Shared>, sounds: &[Sound], pairing: Pairing, [program, card]: [Arc<Choice>; 2], insert: watch::Receiver<InsertState>) -> Self {
         link.enable(true);
         let mut session = SessionState::new();
         let (sender, timeline) = watch::channel(Timeline::read(&link, &mut session));
@@ -133,7 +134,7 @@ impl Station {
         let names = sounds.chunks(BUTTONS).map(|bank| bank.iter().map(|s| s.name.clone()).collect()).collect();
         let station = Self {
             link, controls: Arc::new(watch::Sender::new(Controls::default())), shared,
-            pairing: Arc::new(pairing), card, names: Arc::new(names), timeline, insert, meters,
+            pairing: Arc::new(pairing), program, card, names: Arc::new(names), timeline, insert, meters,
         };
         let (hearing, mut linked) = (station.clone(), station.timeline.clone());
         tokio::spawn(async move {
@@ -167,10 +168,7 @@ impl Station {
             self.change(|controls| controls.start_bar(now, link.beat_at(now), link.tempo));
             return None;
         }
-        if message["type"] == "cards" {
-            let chosen = message["card"].as_str().map_or(Ok(()), |name| self.card.choose(name, &card::connected()));
-            return Some(chosen.map_or_else(|error| json!({ "type": "error", "message": error }), |()| self.card.message()));
-        }
+        if let Some(answer) = self.program.answer(message).or_else(|| self.card.answer(message)) { return Some(answer) }
         let mut hit = Ok(None);
         self.change(|controls| hit = controls.follow(message, panel, self.link.clock_micros()));
         match hit {
@@ -225,6 +223,8 @@ impl Station {
         controls.mark_changed();
         let mut card = self.card.chosen.subscribe();
         card.mark_changed();
+        let mut program = self.program.chosen.subscribe();
+        program.mark_changed();
         self.timeline.mark_changed();
         self.insert.mark_changed();
         static PANELS: AtomicU64 = AtomicU64::new(0);
@@ -243,6 +243,10 @@ impl Station {
                 Ok(()) = card.changed() => {
                     card.mark_unchanged();
                     text(self.card.message())
+                }
+                Ok(()) = program.changed() => {
+                    program.mark_unchanged();
+                    text(self.program.message())
                 }
                 () = sleep_until(heard + LOST_AFTER), if touching => break,
                 received = socket.recv() => {
@@ -330,7 +334,7 @@ fn main() -> std::io::Result<()> {
 async fn start(args: Vec<String>) -> std::io::Result<(u16, impl Future<Output = std::io::Result<()>>)> {
     let mut args = args.into_iter();
     let address = args.next().unwrap_or("0.0.0.0:4730".into());
-    let program = args.next().unwrap_or("rekordbox".into());
+    let (program, card) = (args.next(), args.next());
     let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
 
     let listener = TcpListener::bind(&address).await
@@ -338,22 +342,22 @@ async fn start(args: Vec<String>) -> std::io::Result<(u16, impl Future<Output = 
     let port = listener.local_addr()?.port();
     let kept = home.join(".config/rmx-net-link");
     let pairing = Pairing::load(&kept, port)?;
-    let card = Arc::new(Card::load(&kept, args.next()));
+    let source = [Choice::program(&kept, program), Choice::card(&kept, card)].map(Arc::new);
     let sounds = Arc::new(sounds::load(&home.join("Music/rmx-net-link")));
     let link = Arc::new(AblLink::new(120.0));
     let shared = Arc::new(Shared::new(Controls::default().settings()));
-    let insert = start_insert(program, card.clone(), shared.clone(), sounds.clone(), link.clone());
+    let insert = start_insert(source.clone(), shared.clone(), sounds.clone(), link.clone());
     println!("open http://127.0.0.1:{port} on this computer, then scan the code there with your phone");
-    let router = Station::start(link, shared, &sounds, pairing, card, insert).router();
+    let router = Station::start(link, shared, &sounds, pairing, source, insert).router();
     Ok((port, axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).into_future()))
 }
 
 #[cfg(target_os = "macos")]
-fn start_insert(program: String, card: Arc<Card>, shared: Arc<Shared>, sounds: Arc<Vec<Sound>>, link: Arc<AblLink>) -> watch::Receiver<InsertState> {
+fn start_insert(source: [Arc<Choice>; 2], shared: Arc<Shared>, sounds: Arc<Vec<Sound>>, link: Arc<AblLink>) -> watch::Receiver<InsertState> {
     let (sender, state) = watch::channel(Err("Starting.".into()));
     let music = insert::Music { shared, sounds, link };
     std::thread::spawn(move || {
-        insert::keep_running(&program, || card.chosen.borrow().clone(), &music, |now| {
+        insert::keep_running(|| source.each_ref().map(|choice| choice.chosen.borrow().clone()), &music, |now| {
             sender.send_if_modified(|last| {
                 let changed = *last != now;
                 if changed {
@@ -369,7 +373,7 @@ fn start_insert(program: String, card: Arc<Card>, shared: Arc<Shared>, sounds: A
 
 /// The Windows Insert waits for a test of the virtual sound card. See docs/adr/0002.
 #[cfg(not(target_os = "macos"))]
-fn start_insert(_: String, _: Arc<Card>, _: Arc<Shared>, _: Arc<Vec<Sound>>, _: Arc<AblLink>) -> watch::Receiver<InsertState> {
+fn start_insert(_: [Arc<Choice>; 2], _: Arc<Shared>, _: Arc<Vec<Sound>>, _: Arc<AblLink>) -> watch::Receiver<InsertState> {
     watch::channel(Err("Passing sound through works only on macOS so far.".into())).1
 }
 
@@ -404,11 +408,11 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let pairing = Pairing::load(&folder.join("pairing"), address.port()).unwrap();
         let sounds = sounds::load(&folder);
-        let card = Arc::new(Card::load(&folder, None));
+        let source = [Choice::program(&folder, None), Choice::card(&folder, None)].map(Arc::new);
         std::fs::remove_dir_all(&folder).unwrap();
         let pin = pairing.message()["pin"].as_str().unwrap().to_owned();
         let shared = Arc::new(Shared::new(Controls::default().settings()));
-        let station = Station::start(Arc::new(AblLink::new(120.0)), shared, &sounds, pairing, card, insert);
+        let station = Station::start(Arc::new(AblLink::new(120.0)), shared, &sounds, pairing, source, insert);
         let service = station.router().into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, service).await });
         (address, pin)

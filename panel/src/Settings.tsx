@@ -101,23 +101,32 @@ function Choice<T>({ name, options, value, onChange }: { name: string; options: 
   )
 }
 
-export function Advanced({ cards, insert, onClose }: Pick<Station, 'cards' | 'insert'> & { onClose: () => void }) {
+function Source({ id, label, chosen, offered, missing, onChange }: { id: string; label: string; chosen?: string; offered?: string[]; missing: string; onChange: (name: string) => void }) {
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={chosen ?? ''} disabled={!offered?.length} onChange={event => onChange(event.target.value)}>
+        {chosen && !offered?.includes(chosen) && <option value={chosen}>{chosen} ({missing})</option>}
+        {offered?.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </>
+  )
+}
+
+export function Advanced({ programs, cards, insert, onClose }: Pick<Station, 'programs' | 'cards' | 'insert'> & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
-    // Cards come and go, so ask again.
+    // Programs and cards come and go, so ask again.
+    send({ type: 'programs' })
     send({ type: 'cards' })
   }, [])
-  const missing = cards && !cards.connected.includes(cards.card)
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="advanced-title">
       <h2 id="advanced-title">Advanced settings</h2>
-      <label htmlFor="card">Sound card</label>
-      <select id="card" value={cards?.card ?? ''} disabled={!cards?.connected.length} onChange={event => send({ type: 'cards', card: event.target.value })}>
-        {missing && <option value={cards.card}>{cards.card} (not connected)</option>}
-        {cards?.connected.map(card => <option key={card}>{card}</option>)}
-      </select>
-      <p>Choose the one Rekordbox plays on. Changing it interrupts the effects for a moment.</p>
+      <Source id="program" label="Program" chosen={programs?.program} offered={programs?.connected} missing="not running" onChange={program => send({ type: 'programs', program })} />
+      <Source id="card" label="Sound card" chosen={cards?.card} offered={cards?.connected} missing="not connected" onChange={card => send({ type: 'cards', card })} />
+      <p>Choose the card that the program plays on. With None, only the Station's own sounds play, on any card you like. A program shows up once it has used audio. Changing either interrupts the effects for a moment.</p>
       <p role="status">{insert?.running ? 'Sound on' : insert?.waiting}</p>
       <button onClick={() => dialog.current?.close()}>Done</button>
     </dialog>
